@@ -821,9 +821,11 @@
   const lidarFile='building-lidar-sangolqui-20261127-v1.json.gz';
   const lidarAsset={file:lidarFile,sha256:'e0f52ddd17dc9f668f8c8c6c177a6b8677d628324380b51aaf3e238e413a939b',
    url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+lidarFile};
-  const auditFile='revision-integral-edificios-20261128.json.gz';
-  const auditAsset={file:auditFile,sha256:'d2efe74e69cefc689bf57b8df36fee0f91ff413172d4a45282b089d9562b8661',
-   url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+auditFile};
+  const auditAssets=[
+   ['revision-individual-cruces-20261128.json.gz','f4b82fbbc77e4118eb2dea64ac337119089fe08da41e7f46a64817be9071ed62'],
+   ['revision-integral-edificios-20261128.json.gz','d2efe74e69cefc689bf57b8df36fee0f91ff413172d4a45282b089d9562b8661']
+  ].map(([file,sha256])=>({file,sha256,url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+file}));
+  const loadAudit=()=>compressed(auditAssets[0]).catch(()=>compressed(auditAssets[1]).catch(()=>null));
   const [json,materials,roofBytes,revision,windowPortrait,lidar,roofModels,campusCorrections,fullAudit]=await Promise.all([compressed(meta.buildings),
    readSurface('building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d'),
    readSurface('building-roof-atlas-v2.bin.gz','4e240643a81ca5cc0be53fc6cb2bb01e92442435a7e9bc41bae492c586dc9dbc'),
@@ -832,7 +834,7 @@
    hasSurfaceData?compressed(lidarAsset).catch(()=>null):null,
    hasSurfaceData?compressed({file:'cubiertas-lidar-3d-20261127-v1.json.gz',sha256:'5f84037566b3e84fd3eacfb6a4cabfc2e9a9b980702cef4d99617c710b787589',url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+'cubiertas-lidar-3d-20261127-v1.json.gz'}).catch(()=>null):null,
    hasSurfaceData?fetch(root+'referencia-lidar/ajustes-espe.json').then(r=>r.ok?r.json():null).catch(()=>null):null,
-   hasSurfaceData?compressed(auditAsset).catch(()=>null):null]);
+   hasSurfaceData?loadAudit():null]);
   const verified=revision?.schema===1&&revision.cadastre.includes(meta.buildings.sha256)?revision:null;
   const lidarHeights=verified&&lidar?.schema===1&&lidar.revisionSha256===revisionsAsset.sha256?lidar:null;
   const audit=verified&&fullAudit?.schema===1&&fullAudit.revisionSha256===revisionsAsset.sha256&&
@@ -864,15 +866,16 @@
    const buildingKey=external?feature.osmId:'cat-'+index;
    if(audit?.hide[buildingKey])continue;
    const corrected=campusCorrections?.[buildingKey];
-   const geometry=corrected?.geometry??feature.geometry;
+   const separateRoof=audit?.topology?.[buildingKey];
+   const geometry=corrected?.geometry??separateRoof?.geometry??feature.geometry;
    const previousHeight=change?.[0]??p.height_m;
-   const measuredHeight=external?lidarHeights?.complementary[feature.osmId]:lidarHeights?.municipal[index];
+   const measuredHeight=separateRoof?.height??(external?lidarHeights?.complementary[feature.osmId]:lidarHeights?.municipal[index]);
    const height=corrected?.height??measuredHeight??previousHeight;
    const auditedLevels=!corrected&&Boolean(audit?.review[buildingKey]);
    const levelSource=corrected?'espe':auditedLevels?'review':
     change?.[3]??feature.levelState??(external?'osm':p.floors>=5?'unverified':'catastro');
    const levels=corrected?.levels??(auditedLevels?null:change?change[1]:p.height_origin.includes('supuesto')?null:p.floors);
-   const roof=verified&&roofModels?.[buildingKey];
+   const roof=separateRoof?.roof??(verified&&roofModels?.[buildingKey]);
    const polygons=geometry.type==='MultiPolygon'?geometry.coordinates:[geometry.coordinates];
    const offset=index*5;
    const source=styles?.[offset+3]??0;
@@ -897,7 +900,8 @@
    }
    if(!Number.isFinite(west+east+south+north))continue;
    const needsAnchor=external||p.base_m+height<=low+.25||p.base_m>high+1.5;
-   const anchor=needsAnchor?elevation((west+east)/2,(south+north)/2):p.base_m;
+   const anchor=separateRoof?elevation(...separateRoof.anchor):
+    needsAnchor?elevation((west+east)/2,(south+north)/2):p.base_m;
    const base=Math.min(low-.20,anchor);
    const top=anchor+height;
    const illustration=illustratedWindow(feature,local,axes,seed,anchor,floorHeight);
@@ -905,6 +909,12 @@
    const attributes={color,surfaceStyle:attr([anchor,style,seed,floorHeight]),floorRows:attr([floorRows]),roofRegion,roofBox:attr([0,0,1,1]),
     illustratedWindow:attr(illustration?.shader||[0,0,0,0])};
    if(region[2]){
+    if(separateRoof){
+     const original=feature.geometry.type==='MultiPolygon'?feature.geometry.coordinates:[feature.geometry.coordinates];
+     const originalRings=original.flatMap(polygon=>polygon[0]);
+     const x=originalRings.map(p=>p[0]),y=originalRings.map(p=>p[1]);
+     west=Math.min(...x);east=Math.max(...x);south=Math.min(...y);north=Math.max(...y);
+    }
     const lower=C.Matrix4.multiplyByPoint(local,C.Cartesian3.fromDegrees(west,south,top),new C.Cartesian3());
     const upper=C.Matrix4.multiplyByPoint(local,C.Cartesian3.fromDegrees(east,north,top),new C.Cartesian3());
     attributes.roofBox=attr([lower.x,lower.y,1/Math.max(.05,upper.x-lower.x),1/Math.max(.05,upper.y-lower.y)]);
@@ -924,6 +934,7 @@
    const id={building:true,text:name+floorLabel(levels,levelSource)+' · '+fmt(height,1)+' m de altura '+heightSource[reference]+
     '. '+footprintSource+
     (auditedLevels?'La altura medida difiere del número de pisos registrado. ':'')+heightReview+
+    (separateRoof?'Cubierta separada de la construcción vecina con evidencia LiDAR. ':'')+
     ((audit?auditedOverlaps.has(buildingKey):overlaps.has(index))?'Cruce con otra huella por revisar. ':'')+(corrected?.note??'Fachada aproximada.')};
    if(measuredHeight!==undefined&&polygons.some(coords=>coords[0].length>=4))lidarCount++;
    const destination=illustration?portraitInstances:external?extraInstances:instances;
@@ -989,6 +1000,7 @@
    (detailed?' '+fmt(detailed,0)+' con textura de cubierta aérea.':'')+
    (extras.length?' '+fmt(extras.length,0)+' huellas complementarias de OpenStreetMap.':'')+
    (audit?.summary.duplicados_nuevos?' '+fmt(audit.summary.duplicados_nuevos,0)+' superposiciones repetidas corregidas en Sangolquí.':'')+
+   (audit?.summary.revision_individual?.pares_con_cubiertas_separadas?' '+fmt(audit.summary.revision_individual.pares_con_cubiertas_separadas,0)+' cruces corregidos con cubiertas a distinta altura.':'')+
    (audit?.new.length?' '+fmt(audit.new.length,0)+' edificios adicionales contrastados con LiDAR y ortofoto.':'');
   viewer.scene.requestRender();
   if(windowDetail&&params.get('detalle')==='ventana')focusIllustratedWindow(windowDetail);
