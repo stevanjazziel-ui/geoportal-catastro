@@ -5,6 +5,8 @@
 const COLORS=['#377b4a','#e3bc44','#e89138','#ca5d28','#b8323c'];
 const ASSET='data/sangolqui-lahars/exposicion-edificios-v1.json.gz';
 const DIGEST='b494beede2924f95ae2ff6583043c2e91f6ccc97cd911415447dd2f710a8bb04';
+const RAW='https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/f7d14e74cec313e9f3655e28c4755452fd96c7d8/inundaciones-ecuador/';
+const MIRROR='https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@f7d14e74cec313e9f3655e28c4755452fd96c7d8/inundaciones-ecuador/';
 let source, solution;
 
 function uint16(encoded){
@@ -14,9 +16,13 @@ function uint16(encoded){
 
 async function load(proof){
  if(!source){
-  const response=await fetch(ASSET+'?sha='+DIGEST.slice(0,16));
-  if(!response.ok)throw Error('No se pudo abrir el índice de exposición.');
-  const bytes=await response.arrayBuffer();
+  const local=['localhost','127.0.0.1','[::1]'].includes(self.location.hostname);
+  async function read(base){
+   const result=await fetch(base+ASSET+'?sha='+DIGEST.slice(0,16));
+   if(!result.ok)throw Error('No se pudo abrir el índice de exposición.');
+   return result.arrayBuffer();
+  }
+  const bytes=local?await read(''):await read(RAW).catch(()=>read(MIRROR));
   const check=await crypto.subtle.digest('SHA-256',bytes);
   const actual=Array.from(new Uint8Array(check),v=>v.toString(16).padStart(2,'0')).join('');
   if(actual!==DIGEST)throw Error('El índice de exposición no coincide con la versión publicada.');

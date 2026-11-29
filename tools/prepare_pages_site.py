@@ -23,8 +23,7 @@ def lahar_page_payloads():
  assets += [a for c in m['cases'] for a in (c,c['max_asset'])]
  for a in assets:
   assert pathlib.PurePosixPath(a['file']).name==a['file'],'Ruta de payload fuera del directorio'
- return {LAHAR_PREFIX+a['file'] for a in assets if a.get('payload_delivery')!='github_raw'} | {
-  LAHAR_PREFIX+'municipal-terrain-samples.csv.gz', LAHAR_PREFIX+'exposicion-edificios-v1.json.gz'}
+ return {LAHAR_PREFIX+a['file'] for a in assets if a.get('payload_delivery')!='github_raw'} | {LAHAR_PREFIX+'municipal-terrain-samples.csv.gz'}
 
 def archived_rain_assets():
  manifest_path=ROOT/RIO_PREFIX/'manifest.json'
@@ -61,6 +60,7 @@ def plan():
   elif name.startswith(('.github/','sig-bridge/workspace/','inundaciones-ecuador/model-archives/')):excluded.append(name)
   elif name in archived_rain:excluded.append(name)
   elif name==LAHAR_PREFIX+'referencia-lidar/terreno-lidar-1m.tif':excluded.append(name)
+  elif name=='inundaciones-ecuador/vendor/sqljs/sql-wasm.wasm':excluded.append(name)
   elif name.startswith(LAHAR_PREFIX) and name.endswith('.gz') and lahar_payloads is not None and name not in lahar_payloads:excluded.append(name)
   elif name.startswith(RIO_PREFIX) and name.endswith('.u16.gz') and name not in page_payloads:excluded.append(name)
   elif shobol_raw_asset(name):excluded.append(name)

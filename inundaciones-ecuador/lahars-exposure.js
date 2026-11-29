@@ -175,7 +175,7 @@ window.LaharExposure=(()=>{
   const messages=new Map();
   function send(type,args){
    if(!service){
-    service=new Worker('lahars-exposure-worker.js?v=1');
+    service=new Worker('lahars-exposure-worker.js?v=2');
     service.onmessage=({data:message})=>{
      const entry=messages.get(message.id);
      messages.delete(message.id);
@@ -452,7 +452,7 @@ window.LaharExposure=(()=>{
     const rows=(await send('report',requested)).map(result=>({
      result,geometry:format==='csv'?null:records.get(result.slot)?.geometry
     }));
-    worker=new Worker('lahars-exposure-export.js?v=1');
+    worker=new Worker('lahars-exposure-export.js?v=2');
     const data=await new Promise((resolve,reject)=>{
      worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data.data);
      worker.onerror=()=>reject(Error('No se pudo preparar la descarga.'));

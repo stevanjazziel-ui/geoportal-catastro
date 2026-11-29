@@ -62,7 +62,22 @@ let library;
 async function geopackage(rows,info){
  if(!library){
   importScripts('vendor/sqljs/sql-wasm.js');
-  library=await initSqlJs({locateFile:file=>new URL('vendor/sqljs/'+file,self.location.href).href});
+  const version='f7d14e74cec313e9f3655e28c4755452fd96c7d8';
+  const asset='inundaciones-ecuador/vendor/sqljs/sql-wasm.wasm';
+  const local=['localhost','127.0.0.1','[::1]'].includes(self.location.hostname);
+  async function read(url){
+   const response=await fetch(url);
+   if(!response.ok)throw Error('No se pudo descargar la biblioteca GeoPackage.');
+   return response.arrayBuffer();
+  }
+  const bytes=local?await read('vendor/sqljs/sql-wasm.wasm'):
+   await read('https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/'+version+'/'+asset)
+    .catch(()=>read('https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@'+version+'/'+asset));
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  const digest=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
+  if(digest!=='0734155c83e493983d1f2ff5b09a4fab6e35a32e9449c7e4e545756439f62d73')
+   throw Error('La biblioteca GeoPackage no coincide con la versión verificada.');
+  library=await initSqlJs({wasmBinary:new Uint8Array(bytes)});
  }
  const db=new library.Database();
  try{

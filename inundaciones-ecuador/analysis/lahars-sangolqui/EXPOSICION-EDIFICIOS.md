@@ -41,11 +41,13 @@ En 2.003 bloques con exposición en ambos recorridos, la suma independiente sobr
 | `lahars-exposure-worker.js` | Cálculo temporal a partir de las intersecciones y estadísticas sin bloquear la interfaz |
 | `lahars-exposure-export.js`, `vendor/sqljs/` | Exportación local, incluido SQLite en WebAssembly |
 | `data/sangolqui-lahars/exposicion-edificios-v1.json.gz` | Índice de las intersecciones, estados y máximos usados por el módulo |
-| `tools/prepare_pages_site.py` | Inclusión del índice en la publicación de GitHub Pages |
+| `tools/prepare_pages_site.py` | Separación de la interfaz y los archivos binarios durante la publicación |
 | `exposicion-edificios/precalcular.py` | Geoprocesamiento reproducible en el proyecto local |
 | `exposicion-edificios/verificar_calculo.cjs`, `verificar_visor.py`, `verificar_archivos.py` | Pruebas numéricas, de interfaz y de exportación |
 
 El índice comprimido pesa 1,87 MB y contiene 17.185 fragmentos en 6.167 celdas. Se solicita al usar la ficha, la temática, los parámetros o las estadísticas. El precálculo local duró 14,74 s. La prueba en Node registró 241–464 ms para preparar los 51 estados y 50–55 ms para un resumen completo con temática. Estas mediciones corresponden al equipo de prueba y no incluyen la red, el tiempo de carga del mapa ni la ejecución de WebGL. El mini visor se crea al seleccionar y libera su escena al salir. En su contexto de WebGL solo se carga la geometría del bloque seleccionado, junto con el terreno y celdas adyacentes.
+
+El índice y el binario WebAssembly se sirven desde una revisión fija de GitHub Raw, con un espejo y control de integridad SHA-256. La interfaz y la documentación se sirven desde GitHub Pages.
 
 ## Comprobaciones y límites
 
