@@ -1,0 +1,49 @@
+#exposureControls { margin: 14px 0; }
+#exposureControls > .toggle { margin-bottom: 12px; }
+#buildingAnalysis h2 { margin: 13px 0 4px; font-size: 24px; letter-spacing: -.5px; }
+#buildingAnalysis h2:focus { outline: none; }
+.exposure-bar, .exposure-mini-controls, .exposure-exports { display: flex; flex-wrap: wrap; gap: 6px; }
+.exposure-bar { justify-content: space-between; }
+.exposure-bar button, .exposure-exports button, #exposureSettings button, .exposure-top button {
+  padding: 6px 8px; border: 1px solid #cbd4c8; font-size: 11px;
+}
+#exposureCollapse { display: none; }
+.exposure-id { margin: 0 0 8px; overflow-wrap: anywhere; }
+.exposure-viewport { position: relative; height: 232px; overflow: hidden; border-radius: 6px; background: #4b5650; }
+#exposureMini { width: 100%; height: 100%; }
+.exposure-mini-controls { position: absolute; z-index: 1; top: 6px; left: 6px; }
+.exposure-mini-controls button { padding: 5px 7px; font-size: 11px; }
+#exposureMiniStatus { margin: 5px 0 10px; }
+#exposureMode { margin: 0; font-weight: bold; }
+.exposure-number { display: flex; gap: 8px; align-items: baseline; }
+.exposure-number strong { font-size: 39px; letter-spacing: -1.5px; }
+.exposure-number span { font-size: 12px; }
+#exposureProgress { width: 100%; height: 11px; accent-color: #ad453a; }
+.exposure-data { margin: 9px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.exposure-data div { display: flex; justify-content: space-between; gap: 5px 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #e2e5db; }
+.exposure-data dt { min-width: 0; }
+.exposure-data dd { margin: 0; text-align: right; font-weight: bold; }
+#exposureChart { width: 100%; height: auto; margin-top: 8px; background: #fff; border-radius: 4px; }
+.exposure-chart-key, .exposure-legend { display: flex; gap: 4px 10px; flex-wrap: wrap; margin: 4px 0; }
+.exposure-chart-key span::before { content: ""; display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 5px; background: #ad453a; }
+.exposure-chart-key span + span::before { background: #246760; }
+.exposure-legend span, .exposure-category-counts li { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+.exposure-legend i, .exposure-category-counts i { width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto; }
+.exposure-category-counts { list-style: none; margin: 0; padding: 3px 0; display: grid; gap: 5px; }
+.exposure-category-counts strong { margin-left: auto; }
+#exposureStats h3 { font-size: 12px; margin: 14px 0 6px; }
+.exposure-top { display: grid; gap: 4px; }
+.exposure-top button { text-align: left; }
+#exposureStats .exposure-exports { margin-top: 10px; }
+#exposureSettings { display: grid; gap: 7px; margin-top: 9px; }
+#exposureSettings input { width: 100%; min-width: 0; padding: 5px; border: 1px solid #bdc9bc; border-radius: 4px; color: inherit; }
+.exposure-cuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+@media(max-width:760px) {
+ #laharSidebar.exposure-open {
+  position: fixed; z-index: 5; inset: auto 0 0; max-height: min(55dvh, 520px);
+  padding: 9px 14px max(12px, env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain;
+  border: 1px solid #d9ded5; border-radius: 12px 12px 0 0; background: #f8f7f2; box-shadow: 0 -3px 18px #223b3033;
+ }
+ #buildingAnalysis h2 { font-size: 20px; margin: 6px 0 3px; }
+ #exposureCollapse { display: inline-block; }
+}

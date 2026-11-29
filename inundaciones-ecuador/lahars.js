@@ -9,6 +9,7 @@
  const campusCenter=[-78.445069,-.315230];
  let meta,viewer,corners,terrain,regional,current,data,maxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,request=0;
  let osmBuildings,supplementalBuildings,portraitBuilding,windowDetail;
+ let exposure;
  let coverageLayer, reliefLayer, shadowLayer, referenceLayer, visualGrid, lidarReferences;
  let coverageUnavailable=false, guided=false, activeView=-1;
  const riverViews=[
@@ -172,7 +173,7 @@
    };
    reference.disabled=false;
    $(river.button).disabled=false;
-   if(focusPita&&river.name==='Pita')focus();
+   if(focusPita&&river.name==='Pita'&&!params.has('edificio'))focus();
   }
   viewer.cesiumWidget.creditDisplay.addStaticCredit(new C.Credit('Cauces © OpenStreetMap contributors · ODbL',true));
   viewer.scene.requestRender();
@@ -388,6 +389,7 @@
   }
   if(guided)followCamera();
   draw();
+  exposure?.time(frame,all);
  }
  async function loadCase(){
   stop();
@@ -424,6 +426,10 @@
    $('espeStatus').textContent='Santa Clara toca el campus al minuto 95:45 en la corrida inicial. La municipal toca el lado cercano al Pita al 102:15.';
    route();
   }
+  if(params.has('edificio')&&/^\d+$/.test(params.get('instante')||'')){
+   frame=Math.min(meta.times_s.length-1,Number(params.get('instante')));
+   $('maximum').checked=params.get('recorrido')==='1';
+  }
   update();}
  function hierarchy(coords){return new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(coords[0].slice(0,-1).flatMap(p=>[p[0],p[1]])),coords.slice(1).map(r=>new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(r.slice(0,-1).flatMap(p=>[p[0],p[1]])))));}
  function illustratedWindow(feature,local,axes,seed,anchor,floorHeight){
@@ -455,7 +461,7 @@
    duration:1.35
   });
  }
- function buildingAppearance(atlas,axes,origin,windowPortrait){
+ function buildingAppearance(atlas,axes,origin,windowPortrait,slots=0){
   const encoded=C.EncodedCartesian3.fromCartesian(origin);
   const vec=({x,y,z})=>`vec3(${x.toFixed(8)},${y.toFixed(8)},${z.toFixed(8)})`;
   const axis=i=>vec(C.Cartesian3.fromElements(axes[i*4],axes[i*4+1],axes[i*4+2]));
@@ -473,6 +479,7 @@
    out vec2 v_roofPosition;
    flat out vec3 v_roofRegion;
    flat out vec4 v_window;
+   flat out float v_exposureSlot;
    const vec3 east=${axis(0)}, north=${axis(1)}, up=${axis(2)};
 
    void main(){
@@ -489,6 +496,7 @@
     v_roofPosition=(horizontal-box.xy)*box.zw;
     v_roofRegion=czm_batchTable_roofRegion(batchId);
     v_window=czm_batchTable_illustratedWindow(batchId);
+    v_exposureSlot=czm_batchTable_exposureSlot(batchId);
     gl_Position=czm_modelViewProjectionRelativeToEye*czm_computePosition();
    }
   `,fragmentShaderSource:`
@@ -500,6 +508,7 @@
    in vec2 v_roofPosition;
    flat in vec3 v_roofRegion;
    flat in vec4 v_window;
+   flat in float v_exposureSlot;
    const vec2 atlasSize=vec2(${atlas.canvas.width}.0,${atlas.canvas.height}.0);
 
    // Fade repeated details at a distance to keep oblique drone views stable.
@@ -518,6 +527,15 @@
    void main(){
     vec3 n=normalize(v_normal);
     float light=0.60+0.40*max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0);
+    czm_materialInput exposureInput;
+    exposureInput.st=vec2(-2.0-(mod(v_exposureSlot,256.0)+0.5)/256.0,
+     (floor(v_exposureSlot/256.0)+0.5)/${Math.max(1,Math.ceil(slots/256))}.0);
+    exposureInput.normalEC=vec3(0.0,0.0,1.0);
+    czm_material theme=czm_getMaterial(exposureInput);
+    if(theme.alpha>0.5){
+     out_FragColor=czm_gammaCorrect(vec4(theme.diffuse*(0.88+0.12*light),1.0));
+     return;
+    }
     if(n.z>0.60){
      vec2 uv=clamp(v_roofPosition,0.0,1.0);
      vec2 pixel=v_roofRegion.xy+vec2(uv.x,1.0-uv.y)*max(0.0,v_roofRegion.z-1.0)+0.5;
@@ -601,11 +619,18 @@
    }
   `});
   appearance.material=new C.Material({translucent:false,fabric:{
-   uniforms:{roofImage:atlas.canvas,windowImage:windowPortrait||roofAtlas(null,0).canvas},
+   uniforms:{roofImage:atlas.canvas,windowImage:windowPortrait||roofAtlas(null,0).canvas,
+    exposureImage:roofAtlas(null,0).canvas,exposureEnabled:0.0},
    source:`
     czm_material czm_getMaterial(czm_materialInput materialInput){
      czm_material material=czm_getDefaultMaterial(materialInput);
      vec2 st=materialInput.st;
+     if(st.x<-2.0){
+      vec4 c=exposureEnabled>0.5?texture(exposureImage,vec2(-st.x-2.0,1.0-st.y)):vec4(0.0);
+      material.diffuse=c.rgb;
+      material.alpha=c.a;
+      return material;
+     }
      vec4 pixel=st.x<0.0?texture(windowImage,vec2(-st.x,st.y)):texture(roofImage,st);
      material.diffuse=pixel.rgb;
      material.alpha=pixel.a;
@@ -810,6 +835,26 @@
   return label+(source==='osm'?' según OpenStreetMap':' según el catastro');
  }
 
+ function buildingGeometries({geometry,parts,roof,anchor,base,top}){
+  const vertexFormat=C.PerInstanceColorAppearance.VERTEX_FORMAT;
+  const atHeight=ring=>C.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lon,lat,z])=>[lon,lat,anchor+z]));
+  if(parts)return parts.map(part=>new C.PolygonGeometry({
+   polygonHierarchy:new C.PolygonHierarchy(atHeight(part.ring)),perPositionHeight:true,
+   extrudedHeight:part.bottom===undefined?base:anchor+part.bottom,vertexFormat
+  }));
+  if(roof?.length){
+   const positions=ring=>atHeight(ring.slice(0,-1));
+   return roof.map(([outer,...holes])=>new C.PolygonGeometry({
+    polygonHierarchy:new C.PolygonHierarchy(positions(outer),holes.map(ring=>new C.PolygonHierarchy(positions(ring)))),
+    perPositionHeight:true,extrudedHeight:base,vertexFormat
+   }));
+  }
+  const polygons=geometry.type==='MultiPolygon'?geometry.coordinates:[geometry.coordinates];
+  return polygons.filter(coords=>coords[0].length>=4).map(coords=>new C.PolygonGeometry({
+   polygonHierarchy:hierarchy(coords),height:base,extrudedHeight:top,vertexFormat
+  }));
+ }
+
  async function buildings(){
   const supportedFootprints=['c0ffe6b158443f76','46986134ccf2e9ea'];
   const hasSurfaceData=supportedFootprints.includes(meta.buildings.sha256?.slice(0,16));
@@ -827,12 +872,23 @@
    ['revision-individual-cruces-20261128.json.gz','f4b82fbbc77e4118eb2dea64ac337119089fe08da41e7f46a64817be9071ed62'],
    ['revision-integral-edificios-20261128.json.gz','d2efe74e69cefc689bf57b8df36fee0f91ff413172d4a45282b089d9562b8661']
   ].map(([file,sha256])=>({file,sha256,url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+file}));
+  let auditHash,campusHash;
   async function loadAudit(){
    for(const asset of auditAssets){
-    try{return await compressed(asset);}
+    try{const value=await compressed(asset);auditHash=asset.sha256;return value;}
     catch(_){/* Keep the most recent available review. */}
    }
    return null;
+  }
+  async function readCampus(){
+   const response=await fetch(root+'referencia-lidar/ajustes-espe.json');
+   if(!response.ok)return null;
+   const bytes=await response.arrayBuffer();
+   if(crypto.subtle){
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    campusHash=Array.from(new Uint8Array(hash),value=>value.toString(16).padStart(2,'0')).join('');
+   }
+   return JSON.parse(new TextDecoder().decode(bytes));
   }
   const [json,materials,roofBytes,revision,windowPortrait,lidar,roofModels,campusCorrections,fullAudit]=await Promise.all([compressed(meta.buildings),
    readSurface('building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d'),
@@ -841,7 +897,7 @@
    C.Resource.fetchImage({url:root+'persona-ventana-espe.webp?v=1'}).catch(()=>null),
    hasSurfaceData?compressed(lidarAsset).catch(()=>null):null,
    hasSurfaceData?compressed({file:'cubiertas-lidar-3d-20261127-v1.json.gz',sha256:'5f84037566b3e84fd3eacfb6a4cabfc2e9a9b980702cef4d99617c710b787589',url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+'cubiertas-lidar-3d-20261127-v1.json.gz'}).catch(()=>null):null,
-   hasSurfaceData?fetch(root+'referencia-lidar/ajustes-espe.json').then(r=>r.ok?r.json():null).catch(()=>null):null,
+   hasSurfaceData?readCampus().catch(()=>null):null,
    hasSurfaceData?loadAudit():null]);
   const verified=revision?.schema===1&&revision.cadastre.includes(meta.buildings.sha256)?revision:null;
   const lidarHeights=verified&&lidar?.schema===1&&lidar.revisionSha256===revisionsAsset.sha256?lidar:null;
@@ -868,6 +924,7 @@
    'osm-height':'registrada en OpenStreetMap',
    'osm-levels':'estimada con los pisos de OpenStreetMap','catastro':'estimada con los pisos del catastro',approx:'aproximada para visualización'};
   let detailed=0,lidarCount=0,roofCount=0;
+  const records=new Map();
   for(const [index,feature] of features.entries()){
    if(duplicates.has(index))continue;
    const p=feature.properties,external=Boolean(feature.osmId),change=verified?.revisions[index];
@@ -915,7 +972,7 @@
    const illustration=illustratedWindow(feature,local,axes,seed,anchor,floorHeight);
    if(illustration)windowDetail=illustration;
    const attributes={color,surfaceStyle:attr([anchor,style,seed,floorHeight]),floorRows:attr([floorRows]),roofRegion,roofBox:attr([0,0,1,1]),
-    illustratedWindow:attr(illustration?.shader||[0,0,0,0])};
+    illustratedWindow:attr(illustration?.shader||[0,0,0,0]),exposureSlot:attr([index])};
    if(region[2]){
     if(separateRoof){
      const original=feature.geometry.type==='MultiPolygon'?feature.geometry.coordinates:[feature.geometry.coordinates];
@@ -941,7 +998,7 @@
     'Altura anterior del visor '+fmt(previousHeight,1)+' m. Diferencia por revisar. ':'';
    const steps=audit?.edge?.[buildingKey]||[];
    const stepInfo=steps.length?'Desnivel medido con LiDAR respecto de otra cubierta: '+steps.map(v=>fmt(v,1)+' m').join(', ')+'. ':'';
-   const id={building:true,text:name+floorLabel(levels,levelSource)+' · '+fmt(height,1)+' m de altura '+heightSource[reference]+
+   const id={building:true,slot:index,text:name+floorLabel(levels,levelSource)+' · '+fmt(height,1)+' m de altura '+heightSource[reference]+
     '. '+footprintSource+
     (auditedLevels?'La altura medida difiere del número de pisos registrado. ':'')+heightReview+
     (separateRoof?'Cubierta separada de la construcción vecina con evidencia LiDAR. ':'')+
@@ -949,52 +1006,62 @@
     ((audit?auditedOverlaps.has(buildingKey):overlaps.has(index))?'Cruce con otra huella por revisar. ':'')+(corrected?.note??'Fachada aproximada.')};
    if(measuredHeight!==undefined&&polygons.some(coords=>coords[0].length>=4))lidarCount++;
    const destination=illustration?portraitInstances:external?extraInstances:instances;
-   if(corrected?.parts){
-    for(const part of corrected.parts){
-     const positions=C.Cartesian3.fromDegreesArrayHeights(part.ring.flatMap(([lon,lat,z])=>[lon,lat,anchor+z]));
-     const polygon=new C.PolygonGeometry({polygonHierarchy:new C.PolygonHierarchy(positions),perPositionHeight:true,
-      extrudedHeight:part.bottom===undefined?base:anchor+part.bottom,vertexFormat:C.PerInstanceColorAppearance.VERTEX_FORMAT});
-     destination.push(new C.GeometryInstance({geometry:polygon,id,attributes}));
-    }
-    id.text+=' Cubierta modelada con LiDAR.';
-    roofCount++;
-   }else if(roof?.length){
-    const positions=ring=>C.Cartesian3.fromDegreesArrayHeights(ring.slice(0,-1).flatMap(
-     ([lon,lat,z])=>[lon,lat,anchor+z]));
-    for(const [outer,...holes] of roof){
-     const polygonHierarchy=new C.PolygonHierarchy(positions(outer),holes.map(
-      ring=>new C.PolygonHierarchy(positions(ring))));
-     const polygon=new C.PolygonGeometry({polygonHierarchy,perPositionHeight:true,
-      extrudedHeight:base,vertexFormat:C.PerInstanceColorAppearance.VERTEX_FORMAT});
-     destination.push(new C.GeometryInstance({geometry:polygon,id,attributes}));
-    }
-    id.text+=' Cubierta modelada con LiDAR.';
-    roofCount++;
-   }else{
-    for(const coords of polygons){
-     if(coords[0].length<4)continue;
-     const polygon=new C.PolygonGeometry({polygonHierarchy:hierarchy(coords),height:base,
-      extrudedHeight:top,vertexFormat:C.PerInstanceColorAppearance.VERTEX_FORMAT});
-     destination.push(new C.GeometryInstance({geometry:polygon,id,attributes}));
-    }
-   }
+   const record={key:buildingKey,slot:index,geometry,roof,parts:corrected?.parts,anchor,base,top,
+    bounds:[west,south,east,north],name:campusName||'',description:id.text,region, rgb,
+    style,seed,floorHeight,floorRows,roofBox:attributes.roofBox.value,windowShader:illustration?.shader,
+    atlas:destination===instances?atlas:null,windowImage:illustration?windowPortrait:null};
+   const shapes=buildingGeometries(record);
+   for(const geometry of shapes)destination.push(new C.GeometryInstance({geometry,id,attributes}));
+   if(shapes.length&&exposure)records.set(index,record);
+   if(record.parts||roof?.length){id.text+=' Cubierta modelada con LiDAR.';record.description=id.text;roofCount++;}
    if(!external&&Number.isFinite(height)&&height>0){
     for(const coords of polygons)if(coords[0].length>=4)shadowFootprints.push({outline:coords[0],height});
    }
   }
+  const appearances=[];
+  const createAppearance=(texture,portrait,slots=features.length)=>{
+   const built=buildingAppearance(texture,axes,origin,portrait,slots);
+   if(slots)appearances.push(built);
+   return built;
+  };
   buildingMesh=viewer.scene.primitives.add(new C.Primitive({geometryInstances:instances,
-   appearance:buildingAppearance(atlas,axes,origin),asynchronous:true}));
+   appearance:createAppearance(atlas),asynchronous:true}));
   if(extraInstances.length){
    supplementalBuildings=viewer.scene.primitives.add(new C.Primitive({geometryInstances:extraInstances,
-    appearance:buildingAppearance(roofAtlas(null,0),axes,origin),asynchronous:true,show:false}));
+    appearance:createAppearance(roofAtlas(null,0)),asynchronous:true,show:false}));
    viewer.cesiumWidget.creditDisplay.addStaticCredit(new C.Credit('<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap colaboradores · ODbL</a>',true));
   }
   if(audit?.new.length)viewer.cesiumWidget.creditDisplay.addStaticCredit(new C.Credit(
    '<a href="https://github.com/microsoft/GlobalMLBuildingFootprints" target="_blank" rel="noopener">Microsoft Building Footprints · CDLA Permissive 2.0</a>',true));
   if(portraitInstances.length){
    portraitBuilding=viewer.scene.primitives.add(new C.Primitive({geometryInstances:portraitInstances,
-    appearance:buildingAppearance(roofAtlas(null,0),axes,origin,windowPortrait),asynchronous:false,show:false}));
+    appearance:createAppearance(roofAtlas(null,0),windowPortrait),asynchronous:false,show:false}));
   }
+  function miniBuilding(record){
+   const [x,y,width]=record.region;
+   const texture=roofAtlas(null,0);
+   const attributes={
+    color:C.ColorGeometryInstanceAttribute.fromColor(C.Color.fromBytes(...record.rgb)),
+    surfaceStyle:attr([record.anchor,record.style,record.seed,record.floorHeight]),
+    floorRows:attr([record.floorRows]),roofBox:attr(record.roofBox),
+    illustratedWindow:attr(record.windowShader||[0,0,0,0]),exposureSlot:attr([0])
+   };
+   if(width&&record.atlas){
+    texture.canvas.width=texture.canvas.height=width;
+    texture.canvas.getContext('2d').drawImage(record.atlas.canvas,x,y,width,width,0,0,width,width);
+    attributes.roofRegion=attr([0,0,width]);
+   }else attributes.roofRegion=attr([0,0,0]);
+   return new C.Primitive({
+    geometryInstances:buildingGeometries(record).map(geometry=>new C.GeometryInstance({geometry,attributes})),
+    appearance:createAppearance(texture,record.windowImage,0),asynchronous:false,allowPicking:false
+   });
+  }
+  exposure?.register(records,appearances,miniBuilding,{
+   slots:features.length,count:records.size,cadastre:meta.buildings.sha256,
+   revision:verified?revisionsAsset.sha256:null,audit:audit?auditHash:null,campus:campusHash,
+   scenario:current.id,depth:current.sha256,peak:current.max_asset.sha256,geometry:meta.geometry.sha256,
+   other:secondary?.proof
+  });
   const shadowImage=LaharVisual.buildingShadows(shadowFootprints);
   if(shadowImage){
    shadowLayer=addVisualSurface(shadowImage);
@@ -1033,12 +1100,31 @@
    const [cells,states,peak]=await Promise.all([compressed(other.geometry,Float32Array),
     compressed(caseData,Int32Array),compressed(caseData.max_asset,Float32Array)]);
    if(cells.length!==n*12||peak.length!==n*3)throw Error('Datos incompletos de Santa Clara');
-   secondary={corners:cells,data:decodeFrames(states,n,caseData.frame_count),maxima:peak,n};
+   secondary={corners:cells,data:decodeFrames(states,n,caseData.frame_count),maxima:peak,n,
+    proof:{depth:caseData.sha256,peak:caseData.max_asset.sha256,geometry:other.geometry.sha256}};
    combinedGrid=alignGrids();
   }
   const scheme=new C.GeographicTilingScheme(),provider=new C.CustomHeightmapTerrainProvider({width:64,height:64,tilingScheme:scheme,credit:meta.adaptation?.terrain?.model_file==='municipal_hybrid_30m.tif'?'MDT GAD Rumiñahui · Copernicus GLO-30 © DLR/Airbus · UE/ESA · SRTM/Mapzen':meta.adaptation?'Copernicus GLO-30 © DLR/Airbus · UE/ESA · contexto Mapzen · Kestrel sin calibración local':'Contexto SRTM/Mapzen · cálculo regional Kestrel sin calibrar',callback:(x,y,level)=>{const r=scheme.tileXYToRectangle(x,y,level),a=new Float32Array(4096);for(let j=0;j<64;j++)for(let i=0;i<64;i++)a[j*64+i]=elevation(C.Math.toDegrees(r.west+(r.east-r.west)*i/63),C.Math.toDegrees(r.north-(r.north-r.south)*j/63));return a;}});
   C.Ion.defaultAccessToken='';viewer=new C.Viewer('viewer',{baseLayer:new C.ImageryLayer(window.EcuadorImagery.fallback(C)),terrainProvider:provider,baseLayerPicker:false,geocoder:false,timeline:false,animation:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,requestRenderMode:true});viewer.scene.globe.depthTestAgainstTerrain=true;
   lidarReferences=window.attachLidarReferences?.(viewer,C,orderSurfaceLayers);
+  exposure=window.LaharExposure?.attach({
+   C,viewer,provider,elevation,hierarchy,scenario:joint?'both':archive?'santa':'pita',
+   cells:()=>combinedGrid?.cells||corners,
+   cellState:index=>{
+    if(!data)return null;
+    const n=meta.cell_count, offset=frame*5*n, all=$('maximum').checked;
+    const local=index<n?index:-1;
+    const other=joint?(index<n?combinedGrid.matched[index]:combinedGrid.remaining[index-n]):-1;
+    const remoteOffset=joint?frame*5*secondary.n:0;
+    const left=local<0?0:all?maxima[local]:data[offset+local];
+    const right=other<0?0:all?secondary.maxima[other]:secondary.data[remoteOffset+other];
+    const useOther=right>left;
+    const depth=useOther?right:left;
+    const vertical=all?depth:useOther?secondary.data[remoteOffset+4*secondary.n+other]:
+     local<0?0:data[offset+4*n+local];
+    return {depth,vertical,color:flowColors[depthClass(depth)]};
+   }
+  });
   viewer.scene.globe.baseColor=C.Color.fromCssColorString('#59604f');
   gradeImagery(viewer.imageryLayers.get(0));
   void window.EcuadorImagery.connect(viewer,C).then(layer=>{
@@ -1104,8 +1190,12 @@
    lidarReferences?.pick(p?.id);
    const osm=osmBuildings&&p?.primitive===osmBuildings;
    $('picked').hidden=!p?.id?.building&&!osm;
-   if(p?.id?.building)$('picked').textContent=p.id.text;
+   if(p?.id?.building){
+    $('picked').textContent=p.id.text;
+    if(exposure?.select(p.id.slot))$('picked').hidden=true;
+   }
    else if(osm){
+    exposure?.unavailableCesium();
     const height=p.getProperty('cesium#estimatedHeight');
     const tagged=p.getProperty('building:levels');
     const levels=/^[1-9]\d*$/.test(String(tagged))?Number(tagged):null;

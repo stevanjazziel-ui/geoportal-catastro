@@ -23,7 +23,8 @@ def lahar_page_payloads():
  assets += [a for c in m['cases'] for a in (c,c['max_asset'])]
  for a in assets:
   assert pathlib.PurePosixPath(a['file']).name==a['file'],'Ruta de payload fuera del directorio'
- return {LAHAR_PREFIX+a['file'] for a in assets if a.get('payload_delivery')!='github_raw'} | {LAHAR_PREFIX+'municipal-terrain-samples.csv.gz'}
+ return {LAHAR_PREFIX+a['file'] for a in assets if a.get('payload_delivery')!='github_raw'} | {
+  LAHAR_PREFIX+'municipal-terrain-samples.csv.gz', LAHAR_PREFIX+'exposicion-edificios-v1.json.gz'}
 
 def archived_rain_assets():
  manifest_path=ROOT/RIO_PREFIX/'manifest.json'
