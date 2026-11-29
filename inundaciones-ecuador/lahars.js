@@ -480,6 +480,8 @@
    flat out vec3 v_roofRegion;
    flat out vec4 v_window;
    flat out float v_exposureSlot;
+   out vec3 v_positionEC;
+   out vec3 v_normalEC;
    const vec3 east=${axis(0)}, north=${axis(1)}, up=${axis(2)};
 
    void main(){
@@ -497,7 +499,10 @@
     v_roofRegion=czm_batchTable_roofRegion(batchId);
     v_window=czm_batchTable_illustratedWindow(batchId);
     v_exposureSlot=czm_batchTable_exposureSlot(batchId);
-    gl_Position=czm_modelViewProjectionRelativeToEye*czm_computePosition();
+    vec4 position=czm_computePosition();
+    v_positionEC=(czm_modelViewRelativeToEye*position).xyz;
+    v_normalEC=czm_normal*normal;
+    gl_Position=czm_modelViewProjectionRelativeToEye*position;
    }
   `,fragmentShaderSource:`
    in vec3 v_surface;
@@ -509,6 +514,9 @@
    flat in vec3 v_roofRegion;
    flat in vec4 v_window;
    flat in float v_exposureSlot;
+   in vec3 v_positionEC;
+   in vec3 v_normalEC;
+   const bool closeup=${slots===0};
    const vec2 atlasSize=vec2(${atlas.canvas.width}.0,${atlas.canvas.height}.0);
 
    // Fade repeated details at a distance to keep oblique drone views stable.
@@ -527,6 +535,7 @@
    void main(){
     vec3 n=normalize(v_normal);
     float light=0.60+0.40*max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0);
+    if(closeup)light=0.47+0.53*pow(max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0),0.82);
     czm_materialInput exposureInput;
     exposureInput.st=vec2(-2.0-(mod(v_exposureSlot,256.0)+0.5)/256.0,
      (floor(v_exposureSlot/256.0)+0.5)/${Math.max(1,Math.ceil(slots/256))}.0);
@@ -549,6 +558,13 @@
      float wear=(noise(v_surface.xy*0.24+v_style.y*13.0)-0.5)*0.20;
      float seam=band(v_surface.y/.83,.042,.025)*nearRoof*.11;
      vec3 roof=mix(v_roof*(0.95+grain+wear-seam),aerial,step(1.0,v_roofRegion.z)*detail*0.97);
+     if(closeup){
+      float fine=1.0-smoothstep(.07,.23,length(fwidth(v_surface.xy)));
+      float aggregate=(noise(v_surface.xy*17.0)-.5)*.13*fine;
+      float mottling=(noise(v_surface.xy*2.5)-.5)*.11*nearRoof;
+      roof*=.98+aggregate+mottling;
+      roof*=.82+.18*light;
+     }
      out_FragColor=czm_gammaCorrect(vec4(roof*(0.93+0.07*light),1.0));
      return;
     }
@@ -595,6 +611,23 @@
     facade=mix(facade,glass,windows*(0.97-0.58*windowFrame));
     facade=mix(facade,plaster*.63,sill*.81);
     facade*=mix(0.72,1.0,smoothstep(0.0,1.12,wall.y));
+    if(closeup){
+     float fine=1.0-smoothstep(.045,.22,length(fwidth(wall)));
+     float roughness=(noise(wall*17.0)-.5)*.16*fine+(noise(wall*2.8)-.5)*.09;
+     float runoff=noise(vec2(wall.x*3.0,wall.y*.24)+seed*31.0);
+     facade*=1.0+roughness-.13*smoothstep(.56,.95,runoff);
+     vec2 pane=fract(panel)-.5;
+     float bevel=1.0-smoothstep(.01,.07,min(width-abs(pane.x),.22-abs(pane.y)));
+     float facing=abs(dot(normalize(-v_positionEC),normalize(v_normalEC)));
+     float sky=pow(1.0-facing,3.0)*.58+smoothstep(-.13,.21,pane.y)*.26;
+     vec3 reflected=mix(glass*.56,vec3(.48,.60,.66),sky);
+     reflected*=.84+.20*openings;
+     facade=mix(facade,reflected,windows*.94);
+     facade=mix(facade,plaster*.33,windows*bevel*.62);
+     facade=mix(facade,vec3(.54,.55,.53),windowFrame*.67);
+     facade=mix(facade,plaster*1.12,sill*.33);
+     facade*=mix(.63,1.0,smoothstep(0.0,.55,wall.y));
+    }
     vec2 paneNormal=vec2(cos(v_window.w),sin(v_window.w));
     if(v_window.z>0.0&&dot(n.xy,paneNormal)>.97&&abs(dot(v_surface.xy-v_window.xy,paneNormal))<.34){
      float center=floor(dot(tangent,v_window.xy)/spacing+seed)+.5;
@@ -964,6 +997,7 @@
     const z=elevation(lon,lat);low=Math.min(low,z);high=Math.max(high,z);
    }
    if(!Number.isFinite(west+east+south+north))continue;
+   const buildingBounds=[west,south,east,north];
    const needsAnchor=external||p.base_m+height<=low+.25||p.base_m>high+1.5;
    const anchor=separateRoof?elevation(...separateRoof.anchor):
     needsAnchor?elevation((west+east)/2,(south+north)/2):p.base_m;
@@ -1007,7 +1041,7 @@
    if(measuredHeight!==undefined&&polygons.some(coords=>coords[0].length>=4))lidarCount++;
    const destination=illustration?portraitInstances:external?extraInstances:instances;
    const record={key:buildingKey,slot:index,geometry,roof,parts:corrected?.parts,anchor,base,top,
-    bounds:[west,south,east,north],name:campusName||'',description:id.text,region, rgb,
+    bounds:buildingBounds,name:campusName||'',description:id.text,region, rgb,
     style,seed,floorHeight,floorRows,roofBox:attributes.roofBox.value,windowShader:illustration?.shader,
     atlas:destination===instances?atlas:null,windowImage:illustration?windowPortrait:null};
    const shapes=buildingGeometries(record);

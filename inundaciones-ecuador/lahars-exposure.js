@@ -90,8 +90,16 @@ window.LaharExposure=(()=>{
    mini.scene.primitives.add(create(record));
    const [w,s,e,n]=record.bounds;
    const lon=(w+e)/2,lat=(s+n)/2;
-   const size=Math.max(12,Math.hypot(e-w,n-s)*111100,record.top-record.base);
-   const center=C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat));
+   const ground=elevation(lon,lat),height=Math.max(1,record.top-ground);
+   const size=Math.max(9,Math.hypot((e-w)*111320*Math.cos(C.Math.toRadians(lat)),(n-s)*111130),height);
+   const center=C.Cartesian3.fromDegrees(lon,lat,ground+height*.44);
+   const polygons=record.geometry.type==='MultiPolygon'?record.geometry.coordinates:[record.geometry.coordinates];
+   const shade=LaharVisual.buildingShadows(polygons.map(([outline])=>({outline,height})));
+   if(shade){
+    const image=LaharVisual.canvasProvider(C,shade.canvas,C.Rectangle.fromDegrees(...shade.bbox));
+    mini.imageryLayers.addImageryProvider(image);
+   }
+   mini.scene.screenSpaceCameraController.minimumZoomDistance=Math.max(4,size*.25);
    const extent=Math.max(.00062,(size+25)/111100);
    const data=cells(),local=[];
    for(let i=0;i<data.length/12;i++){
@@ -103,7 +111,8 @@ window.LaharExposure=(()=>{
    const surfaces=roofSurfaces(record);
    let water,highlight;
    function orientation(top){
-    mini.camera.lookAt(center,new C.HeadingPitchRange(C.Math.toRadians(24),C.Math.toRadians(top?-90:-35),Math.max(85,size*2.35)));
+    mini.camera.lookAt(center,new C.HeadingPitchRange(C.Math.toRadians(43),C.Math.toRadians(top?-90:-32),
+     Math.max(22,size*(top?1.66:1.48))));
     mini.scene.requestRender();
    }
    function polygon(rings,at,color){
@@ -476,7 +485,7 @@ window.LaharExposure=(()=>{
    const canvas=document.createElement('canvas');
    canvas.width=740;canvas.height=top+485;
    const g=canvas.getContext('2d');
-   g.fillStyle='#f8f7f2';g.fillRect(0,0,740,902);
+   g.fillStyle='#f8f7f2';g.fillRect(0,0,canvas.width,canvas.height);
    g.fillStyle='#233c38';g.font='bold 30px Arial';g.fillText('Análisis de edificación',24,47);
    g.font='19px Arial';g.fillText($('exposureId').textContent,24,77,680);
    g.drawImage(image,24,95,692,imageHeight);
