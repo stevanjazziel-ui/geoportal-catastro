@@ -822,6 +822,7 @@
   const lidarAsset={file:lidarFile,sha256:'e0f52ddd17dc9f668f8c8c6c177a6b8677d628324380b51aaf3e238e413a939b',
    url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+lidarFile};
   const auditAssets=[
+   ['confirmacion-retornos-edificios-20261128.json.gz','45d292c632f2e9b0fe86e50aa0138ef94f0cf4d7fa434796f154f2ca01440768'],
    ['confirmacion-bordes-edificios-20261128.json.gz','81757f65045741d29ff865892b27a834681b5c90d1de68a57b061f09bc8f65c6'],
    ['revision-individual-cruces-20261128.json.gz','f4b82fbbc77e4118eb2dea64ac337119089fe08da41e7f46a64817be9071ed62'],
    ['revision-integral-edificios-20261128.json.gz','d2efe74e69cefc689bf57b8df36fee0f91ff413172d4a45282b089d9562b8661']
@@ -1012,6 +1013,7 @@
    (audit?.summary.duplicados_nuevos?' '+fmt(audit.summary.duplicados_nuevos,0)+' superposiciones repetidas corregidas en Sangolquí.':'')+
    (audit?.summary.revision_individual?.pares_con_cubiertas_separadas?' '+fmt(audit.summary.revision_individual.pares_con_cubiertas_separadas,0)+' cruces corregidos con cubiertas a distinta altura.':'')+
    (audit?.summary.confirmacion_bordes?.desniveles_verificados?' '+fmt(audit.summary.confirmacion_bordes.desniveles_verificados,0)+' desniveles adicionales verificados con LiDAR.':'')+
+   (audit?.summary.confirmacion_retornos?.desniveles_nuevos?' '+fmt(audit.summary.confirmacion_retornos.desniveles_nuevos,0)+' cruces con desniveles verificados en la nube original.':'')+
    (audit?.new.length?' '+fmt(audit.new.length,0)+' edificios adicionales contrastados con LiDAR y ortofoto.':'');
   viewer.scene.requestRender();
   if(windowDetail&&params.get('detalle')==='ventana')focusIllustratedWindow(windowDetail);
