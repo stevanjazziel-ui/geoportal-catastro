@@ -7,9 +7,9 @@
  const archive=!joint&&params.get('escenario')==='espe';
  const focusPita=!joint&&!archive&&params.get('rio')==='pita';
  const campusCenter=[-78.445069,-.315230];
- let meta,viewer,corners,terrain,regional,current,data,maxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,hydrologyLoad;
+ let meta,viewer,corners,terrain,regional,current,data,maxima,verticalMaxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,hydrologyLoad;
  let osmBuildings,supplementalBuildings,portraitBuilding,windowDetail;
- let exposure, pickedFlowCell=-1;
+ let exposure, pickedFlowCell=-1, flowGauge, pickedFlowLocation;
  let coverageLayer, reliefLayer, shadowLayer, referenceLayer, visualGrid, lidarReferences;
  let coverageUnavailable=false, guided=false, activeView=-1;
  const riverViews=[
@@ -130,7 +130,13 @@
   const setup=manifest.cases[0],n=manifest.cell_count;
   const [encoded,peak]=await Promise.all([compressed(setup,Int32Array),compressed(setup.max_asset,Float32Array)]);
   if(peak.length!==3*n)throw Error('Máximos incompletos');
-  return {data:decodeFrames(encoded,n,setup.frame_count),maxima:peak,n};
+  const data=decodeFrames(encoded,n,setup.frame_count);
+  const verticalMaxima=new Int32Array(n);
+  for(let t=0;t<setup.frame_count;t++){
+   const offset=(t*2+1)*n;
+   for(let i=0;i<n;i++)verticalMaxima[i]=Math.max(verticalMaxima[i],data[offset+i]);
+  }
+  return {data,maxima:peak,verticalMaxima,n};
  }
  async function readSecondary(){
   const response=await fetch(root+'manifest-cop30.json',{signal:AbortSignal.timeout(20000)});
@@ -350,8 +356,8 @@
   const right=other<0?0:all?secondary.maxima[other]:secondary.data[remoteOffset+other];
   const useOther=right>left;
   const depth=useOther?right:left;
-  const vertical=all?depth:useOther?secondary.data[remoteOffset+secondary.n+other]:
-   local<0?0:data[offset+n+local];
+  const vertical=useOther?(all?secondary.verticalMaxima[other]:secondary.data[remoteOffset+secondary.n+other]):
+   local<0?0:(all?verticalMaxima[local]:data[offset+n+local]);
   return {depth,vertical,color:flowColors[depthClass(depth)]};
  }
  function flowCellAt(lon,lat){
@@ -368,6 +374,7 @@
   return -1;
  }
  function updateFlowReading(){
+  if(flowGauge)flowGauge.show=false;
   if(pickedFlowCell<0)return;
   const all=$('maximum').checked;
   const state=flowCellState(pickedFlowCell,all);
@@ -375,9 +382,29 @@
   const reading=$('picked');
   reading.hidden=!visible;
   if(!visible)return;
-  const time=all?'máximo de todo el recorrido':'minuto '+fmt(meta.times_s[frame]/60,1);
-  const text=state.depth===0?'Sin flujo simulado en este punto':fmt(state.depth/100)+' m de espesor del lahar';
+  const time=all?'máximo en los tiempos guardados':'minuto '+fmt(meta.times_s[frame]/60,1);
+  const meters=state.vertical/100;
+  const text=meters>0?fmt(meters)+' m de altura simulada del lahar':
+   state.depth>=5?'Altura sin muestra guardada para este punto':'Sin flujo simulado en este punto';
   reading.textContent=text+' · '+time;
+  if(meters<=0)return;
+  const [lon,lat]=pickedFlowLocation;
+  const ground=elevation(lon,lat)+.25;
+  const base=C.Cartesian3.fromDegrees(lon,lat,ground);
+  const top=C.Cartesian3.fromDegrees(lon,lat,ground+meters);
+  flowGauge??=viewer.entities.add({
+   polyline:{width:3,arcType:C.ArcType.NONE,material:new C.PolylineOutlineMaterialProperty({
+    color:C.Color.WHITE,outlineColor:C.Color.fromCssColorString('#38261e'),outlineWidth:1
+   })},
+   point:{pixelSize:7,color:C.Color.WHITE,outlineColor:C.Color.fromCssColorString('#38261e'),outlineWidth:1},
+   label:{font:'bold 13px Arial',showBackground:true,backgroundColor:C.Color.BLACK.withAlpha(.75),
+    pixelOffset:new C.Cartesian2(0,-17)}
+  });
+  flowGauge.position=top;
+  flowGauge.polyline.positions=[base,top];
+  flowGauge.label.text=fmt(meters)+' m';
+  flowGauge.show=true;
+  viewer.scene.requestRender();
  }
  function flowBounds(){
   let west=Infinity,south=Infinity,east=-Infinity,north=-Infinity;
@@ -416,29 +443,34 @@
   const cells=combinedGrid?.cells||corners, depth=depths(all);
   visualGrid??=LaharVisual.flowTopology(cells);
   const {colors:cornerColors,counts}=LaharVisual.flowCornerColors(visualGrid,depth,flowColors,depthClass);
-  const n=meta.cell_count, offset=frame*2*n;
+  const heights=new Float32Array(depth.length);
+  for(let i=0;i<depth.length;i++){
+   if(depth[i]>=5)heights[i]=flowCellState(i,all).vertical/100;
+  }
+  const bankHeights=LaharVisual.flowCornerHeights(visualGrid,depth,heights,counts);
   const textureOffset=all?0:frame*2.4;
   for(let i=0;i<cells.length/12;i++){
     if(depth[i]<5)continue;
-    const zOffset=all||joint?2:data[offset+n+i]/100+1.5;
     const rgba=flowColors[depthClass(depth[i])],k=positions.length/3;
     const [red,green,blue]=rgba;
     const first=i*4;
     const dry=LaharVisual.exteriorSides(visualGrid,depth,i);
     const rounded=LaharVisual.roundedCorners(visualGrid,counts,i,dry);
-    let cx=0,cy=0,cz=0,mx=0,my=0;
+    let centerLon=0,centerLat=0,mx=0,my=0;
     for(let j=0;j<4;j++){
      const g=(i*4+j)*3, lon=cells[g],lat=cells[g+1];
-     const p=C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat)+zOffset);
-     const colorIndex=visualGrid.corners[first+j]*3;
+     const vertex=visualGrid.corners[first+j];
+     const p=C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat)+bankHeights[vertex]+.25);
+     const colorIndex=vertex*3;
      positions.push(p.x,p.y,p.z);
      colors.push(cornerColors[colorIndex],cornerColors[colorIndex+1],cornerColors[colorIndex+2],rgba[3]);
      cellColors.push(red,green,blue);
      const x=(lon+78.44)*111300,y=(lat+.33)*111130+textureOffset;
      surface.push(x,y);uv.push(...cellCoordinates[j]);dryEdges.push(...dry);cutCorners.push(...rounded);
-     cx+=p.x;cy+=p.y;cz+=p.z;mx+=x;my+=y;
+     centerLon+=lon/4;centerLat+=lat/4;mx+=x;my+=y;
     }
-    positions.push(cx/4,cy/4,cz/4);colors.push(...rgba);
+    const center=C.Cartesian3.fromDegrees(centerLon,centerLat,elevation(centerLon,centerLat)+heights[i]+.25);
+    positions.push(center.x,center.y,center.z);colors.push(...rgba);
     cellColors.push(red,green,blue);
     surface.push(mx/4,my/4);uv.push(.5,.5);dryEdges.push(...dry);cutCorners.push(...rounded);
     indices.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
@@ -507,7 +539,7 @@
   hydrologyLoad=null;
   if(ready.error)throw ready.error;
   const [primary,other]=ready.values;
-  ({data,maxima}=primary);
+  ({data,maxima,verticalMaxima}=primary);
   secondary=other;
   if(joint)combinedGrid=alignGrids();
   current=meta.cases[0];
@@ -526,8 +558,7 @@
   }
   $('branchComparison').hidden=current.id!=='reference-mdt30';
   if(joint){
-   $('maximum').checked=true;
-   $('intro').textContent='Compara en el mismo mapa los recorridos por el Pita y Santa Clara. Pulsa reproducir para ver cómo avanzan desde las fuentes.';
+   $('intro').textContent='Compara el Pita y el Santa Clara. Pulsa «Seguir el lahar» para verlo avanzar en 3D desde el Cotopaxi.';
    $('noticeTitle').textContent='Dos simulaciones en un mapa';
    $('noticeText').textContent='Ambas corridas usan el mismo reloj y la misma escala de espesores. En las celdas donde coinciden se muestra el mayor espesor calculado de las dos.';
    $('story').hidden=true;
@@ -1299,6 +1330,7 @@
   for(const [i,source] of (meta.setup.source_references||[meta.setup.source_reference]).entries()){viewer.entities.add({position:C.Cartesian3.fromDegrees(source.model_lon,source.model_lat,elevation(source.model_lon,source.model_lat)+8),point:{pixelSize:7,color:C.Color.ORANGE,outlineColor:C.Color.WHITE,outlineWidth:1},label:i===0&&!meta.adaptation?{text:'Entrada hipotética · río Pita',font:'12px sans-serif',pixelOffset:new C.Cartesian2(0,-20),showBackground:true}:undefined});}
   viewer.screenSpaceEventHandler.setInputAction(e=>{
    pickedFlowCell=-1;
+   if(flowGauge)flowGauge.show=false;
    const p=viewer.scene.pick(e.position);
    lidarReferences?.pick(p?.id);
    const osm=osmBuildings&&p?.primitive===osmBuildings;
@@ -1320,6 +1352,12 @@
     if(ground){
      const location=C.Cartographic.fromCartesian(ground);
      pickedFlowCell=flowCellAt(C.Math.toDegrees(location.longitude),C.Math.toDegrees(location.latitude));
+     if(pickedFlowCell>=0){
+      const cells=combinedGrid?.cells||corners, first=pickedFlowCell*12;
+      let lon=0,lat=0;
+      for(let j=0;j<12;j+=3){lon+=cells[first+j]/4;lat+=cells[first+j+1]/4;}
+      pickedFlowLocation=[lon,lat];
+     }
      updateFlowReading();
     }
    }

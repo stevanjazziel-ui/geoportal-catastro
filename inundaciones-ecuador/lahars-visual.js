@@ -357,6 +357,24 @@ globalThis.LaharVisual=(()=>{
   return {colors,counts};
  }
 
+ function flowCornerHeights({corners,neighbors,vertexCount},depth,heights,counts){
+  const totals=new Float32Array(vertexCount),banks=new Uint8Array(vertexCount);
+  for(let cell=0;cell<depth.length;cell++){
+   if(depth[cell]<5)continue;
+   const first=cell*4;
+   for(let edge=0;edge<4;edge++){
+    const vertex=corners[first+edge],neighbor=neighbors[first+edge];
+    totals[vertex]+=heights[cell];
+    if(neighbor<0||depth[neighbor]<5){
+     banks[vertex]=1;
+     banks[corners[first+(edge+1)%4]]=1;
+    }
+   }
+  }
+  for(let i=0;i<vertexCount;i++)totals[i]=banks[i]||!counts[i]?0:totals[i]/counts[i];
+  return totals;
+ }
+
  function flowAppearance(C){
   return new C.PerInstanceColorAppearance({
    flat:true,translucent:true,closed:false,
@@ -431,5 +449,5 @@ globalThis.LaharVisual=(()=>{
   });
  }
  return {canvasProvider,hillshade,buildingShadows,coverageProvider,flowTopology,flowCornerColors,
-  exteriorSides,roundedCorners,flowAppearance};
+  exteriorSides,roundedCorners,flowCornerHeights,flowAppearance};
 })();
