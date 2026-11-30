@@ -490,7 +490,7 @@
    $('intro').textContent='Compara en el mismo mapa los recorridos por el Pita y Santa Clara. Pulsa reproducir para ver cómo avanzan desde las fuentes.';
    $('noticeTitle').textContent='Dos simulaciones en un mapa';
    $('noticeText').textContent='Ambas corridas usan el mismo reloj y la misma escala de espesores. En las celdas donde coinciden se muestra el mayor espesor calculado de las dos.';
-   $('story').textContent='Las líneas discontinuas identifican los cauces del Pita y Santa Clara. Las vistas individuales muestran los resultados completos de cada corrida.';
+   $('story').hidden=true;
    $('branchComparison').hidden=true;
    $('studyResults').hidden=true;
    $('singleMetrics').hidden=true;
@@ -1033,7 +1033,6 @@
   const heightSource={'lidar-2024':'estimada con LiDAR municipal de 2024','lidar':'estimada con LiDAR municipal',
    'osm-height':'registrada en OpenStreetMap',
    'osm-levels':'estimada con los pisos de OpenStreetMap','catastro':'estimada con los pisos del catastro',approx:'aproximada para visualización'};
-  let detailed=0,lidarCount=0,roofCount=0;
   const records=new Map();
   for(const [index,feature] of features.entries()){
    if(index&&index%1500===0)await new Promise(resolve=>setTimeout(resolve,0));
@@ -1095,7 +1094,6 @@
     const lower=C.Matrix4.multiplyByPoint(local,C.Cartesian3.fromDegrees(west,south,top),new C.Cartesian3());
     const upper=C.Matrix4.multiplyByPoint(local,C.Cartesian3.fromDegrees(east,north,top),new C.Cartesian3());
     attributes.roofBox=attr([lower.x,lower.y,1/Math.max(.05,upper.x-lower.x),1/Math.max(.05,upper.y-lower.y)]);
-    detailed++;
    }
    const roofSource=region[2]?'Textura de cubierta derivada de la ortofoto municipal.':['Color de cubierta aproximado.','Color de cubierta tomado de la ortofoto municipal.',
     'Color de cubierta tomado de la ortofoto preliminar municipal de 2026.'][source];
@@ -1116,7 +1114,6 @@
     (separateRoof?'Cubierta separada de la construcción vecina con evidencia LiDAR. ':'')+
     stepInfo+
     ((audit?auditedOverlaps.has(buildingKey):overlaps.has(index))?'Cruce con otra huella por revisar. ':'')+(corrected?.note??'Fachada aproximada.')};
-   if(measuredHeight!==undefined&&polygons.some(coords=>coords[0].length>=4))lidarCount++;
    const destination=illustration?portraitInstances:external?extraInstances:instances;
    const record={key:buildingKey,slot:index,geometry,roof,parts:corrected?.parts,anchor,base,top,
     bounds:buildingBounds,name:campusName||'',description:id.text,region, rgb,
@@ -1125,7 +1122,7 @@
    const shapes=buildingGeometries(record);
    for(const geometry of shapes)destination.push(new C.GeometryInstance({geometry,id,attributes}));
    if(shapes.length&&exposure)records.set(index,record);
-   if(record.parts||roof?.length){id.text+=' Cubierta modelada con LiDAR.';record.description=id.text;roofCount++;}
+   if(record.parts||roof?.length){id.text+=' Cubierta modelada con LiDAR.';record.description=id.text;}
    if(!external&&Number.isFinite(height)&&height>0){
     for(const coords of polygons)if(coords[0].length>=4)shadowFootprints.push({outline:coords[0],height});
    }
@@ -1176,19 +1173,7 @@
   });
   $('buildingSource').disabled=false;
   updateBuildingVisibility();
-  const revisionCount=Object.keys(verified?.revisions||{}).filter(index=>!duplicates.has(Number(index))).length;
-  $('buildingStatus').textContent=fmt(json.features.length,0)+' bloques municipales.'+
-   (lidarCount?' '+fmt(lidarCount,0)+' alturas LiDAR de 2024 aplicadas en Sangolquí.':
-    revisionCount?' '+fmt(revisionCount,0)+' con altura o pisos revisados.':'')+
-   (duplicates.size?' '+fmt(duplicates.size,0)+' huellas municipales repetidas representadas una sola vez.':'')+
-   (roofCount?' '+fmt(roofCount,0)+' cubiertas 3D modeladas con LiDAR.':'')+
-   (detailed?' '+fmt(detailed,0)+' con textura de cubierta aérea.':'')+
-   (extras.length?' '+fmt(extras.length,0)+' huellas complementarias de OpenStreetMap.':'')+
-   (audit?.summary.duplicados_nuevos?' '+fmt(audit.summary.duplicados_nuevos,0)+' superposiciones repetidas corregidas en Sangolquí.':'')+
-   (audit?.summary.revision_individual?.pares_con_cubiertas_separadas?' '+fmt(audit.summary.revision_individual.pares_con_cubiertas_separadas,0)+' cruces corregidos con cubiertas a distinta altura.':'')+
-   (audit?.summary.confirmacion_bordes?.desniveles_verificados?' '+fmt(audit.summary.confirmacion_bordes.desniveles_verificados,0)+' desniveles adicionales verificados con LiDAR.':'')+
-   (audit?.summary.confirmacion_retornos?.desniveles_nuevos?' '+fmt(audit.summary.confirmacion_retornos.desniveles_nuevos,0)+' cruces con desniveles verificados en la nube original.':'')+
-   (audit?.new.length?' '+fmt(audit.new.length,0)+' edificios adicionales contrastados con LiDAR y ortofoto.':'');
+  $('buildingStatus').hidden=true;
   viewer.scene.requestRender();
   queueBuildingShadows(shadowFootprints);
   if(windowDetail&&params.get('detalle')==='ventana')focusIllustratedWindow(windowDetail);
