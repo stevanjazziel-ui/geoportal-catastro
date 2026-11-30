@@ -1132,7 +1132,9 @@
     wallHeight=Math.min(height,heights[Math.floor(heights.length*.25)]??height);
    }
    const hasIllustratedWindow=feature.osmId==='w832825964';
-   const floorRows=corrected?.parts?0:hasIllustratedWindow?4:Number.isFinite(levels)?levels:0;
+   // The decorative bays are sized to the visible wall; the building record keeps its own documented storey count.
+   const visualRows=Number.isFinite(levels)&&levels>0?levels:Math.max(1,Math.round(wallHeight/3));
+   const floorRows=corrected?.parts?0:hasIllustratedWindow?4:visualRows;
    const floorHeight=hasIllustratedWindow?3:floorRows>0?Math.max(.95,wallHeight/floorRows):3;
    const seed=((Math.imul(index+1,2654435761)>>>0)%997)/997;
    const rgb=feature.roofColor??(source?Array.from(styles.subarray(offset,offset+3)):roofs[Math.floor(seed*roofs.length)]);
