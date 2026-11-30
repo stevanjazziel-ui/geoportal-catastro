@@ -593,6 +593,7 @@ window.LaharExposure=(()=>{
     if(stats.open)void refresh();
    },
    select,
+   redrawMini(){mini?.resize();},
    time(value,maximum){
     frame=value;all=maximum;
     if(selected!=null)remember();

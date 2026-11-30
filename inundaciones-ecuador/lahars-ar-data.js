@@ -7,9 +7,9 @@ const surfaceAssets={
  materials:['building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d'],
  roofs:['building-roof-atlas-v2.bin.gz','4e240643a81ca5cc0be53fc6cb2bb01e92442435a7e9bc41bae492c586dc9dbc']
 };
-function surface(name){
+function surface(name,timeout){
  const [file,sha256]=surfaceAssets[name];
- return asset({file,sha256,url:remote+root+file},Uint8Array);
+ return asset({file,sha256,url:remote+root+file},Uint8Array,timeout);
 }
 const arAssets={
  revision:['building-revision-20261124-v4.json.gz','ec7d036e62bca23ed23c420cee4b6a32aa176e960a81cef3820a03da571976a8'],
@@ -21,16 +21,16 @@ function once(key,fn){
  if(!cache.has(key))cache.set(key,fn().catch(error=>{cache.delete(key);throw error;}));
  return cache.get(key);
 }
-async function fetchBytes(url){
- const res=await fetch(url,{signal:AbortSignal.timeout(35000)});
+async function fetchBytes(url,timeout=35000){
+ const res=await fetch(url,{signal:AbortSignal.timeout(timeout)});
  if(!res.ok)throw Error('No se pudo abrir '+url.split('/').pop());
  return res.arrayBuffer();
 }
-async function asset(spec,Type){
+async function asset(spec,Type,timeout){
  const {file,sha256,url}=spec, query=sha256?'?sha='+sha256.slice(0,16):'';
  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
  let bytes;
- if(url&&!local)bytes=await fetchBytes(url+query).catch(()=>fetchBytes(mirror+root+file+query));
+ if(url&&!local)bytes=await fetchBytes(url+query,timeout).catch(()=>fetchBytes(mirror+root+file+query,timeout));
  else bytes=await fetchBytes(root+file+query).catch(()=>fetchBytes(remote+root+file+query));
  if(sha256){
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
@@ -119,31 +119,36 @@ async function grid(scenario,sector){
    slots:53740,count:53164,...trace(a.m),other:b?trace(b.m):null}};
 }
 async function inventory(bounds){
- const rows=await once('buildings',async()=>{
+ const result=await once('buildings',async()=>{
   const m=await manifest('pita');
-  const [base,rev,lidar,audit,campus,materials]=await Promise.all([asset(m.buildings),...Object.values(arAssets).map(([file,sha256])=>asset({file,sha256,url:remote+root+file})),surface('materials').catch(()=>null)]);
-  if(!rev.cadastre.includes(m.buildings.sha256)||audit.revisionSha256!==arAssets.revision[1]||lidar.revisionSha256!==arAssets.revision[1])
-   throw Error('La revisión de edificios difiere del inventario publicado.');
-  const extras=[...rev.extras,...audit.new], rows=[];
-  const duplicates=new Set(rev.duplicateIndices);
+  const [base,revision,heightData,review,campus,materials]=await Promise.all([
+   asset(m.buildings),...Object.values(arAssets).map(([file,sha256])=>
+    asset({file,sha256,url:remote+root+file},null,7500).catch(()=>null)),surface('materials',7500).catch(()=>null)
+  ]);
+  const rev=revision?.cadastre.includes(m.buildings.sha256)?revision:null;
+  const audit=rev&&review?.revisionSha256===arAssets.revision[1]?review:null;
+  const lidar=rev&&heightData?.revisionSha256===arAssets.revision[1]?heightData:null;
+  const extras=[...(rev?.extras??[]),...(audit?.new??[])],rows=[];
+  const duplicates=new Set(rev?.duplicateIndices);
   for(let slot=0;slot<base.features.length+extras.length;slot++){
    const local=slot<base.features.length;
    const row=local?base.features[slot]:extras[slot-base.features.length];
    const id=local?'cat-'+slot:row.osmId??row.id;
-   if(duplicates.has(slot)||audit.hide[id])continue;
-   const fix=campus[id], topo=audit.topology[id];
+   if(duplicates.has(slot)||audit?.hide[id])continue;
+   const fix=campus?.[id],topo=audit?.topology[id];
    const geom=fix?.geometry??topo?.geometry??row.geometry;
-   const height=fix?.height??(Array.isArray(topo?.height)?null:topo?.height)??(local?lidar.municipal[slot]:lidar.complementary[id])??rev.revisions?.[slot]?.[0]??row.properties?.height_m??row.height;
+   const height=fix?.height??(Array.isArray(topo?.height)?null:topo?.height)??(local?lidar?.municipal[slot]:lidar?.complementary[id])??rev?.revisions?.[slot]?.[0]??row.properties?.height_m??row.height;
    if(!geom||!Number.isFinite(height)||height<=0)continue;
    const polygons=geom.type==='Polygon'?[geom.coordinates]:geom.coordinates;
    const roof=local&&materials?.[slot*5+3]?Array.from(materials.subarray(slot*5,slot*5+3)):row.roofColor??row.color;
-   const floorCount=fix?.levels??(local?rev.revisions?.[slot]?.[1]??row.properties?.floors:row.levels);
+   const floorCount=fix?.levels??(local?rev?.revisions?.[slot]?.[1]??row.properties?.floors:row.levels);
    rows.push({id,slot,height,polygons,roof,floorCount,name:fix?.name??null,lon:polygons[0][0][0][0],lat:polygons[0][0][0][1]});
   }
-  return rows;
+  return {rows,proofMatched:Boolean(rev&&audit&&campus),complete:Boolean(rev&&audit&&campus&&lidar)};
  });
+ if(!result.complete)cache.delete('buildings');
  const [w,s,e,n]=bounds;
- return rows.filter(r=>r.lon>=w&&r.lon<=e&&r.lat>=s&&r.lat<=n);
+ return {...result,rows:result.rows.filter(r=>r.lon>=w&&r.lon<=e&&r.lat>=s&&r.lat<=n)};
 }
 self.onmessage=async({data:{id,type,args}})=>{
  try{

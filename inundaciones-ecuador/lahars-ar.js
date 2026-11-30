@@ -14,7 +14,7 @@ const qualityPresets={low:[.85,4,1400],medium:[1.2,2,3600],high:[1.65,1,7600]};
 const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
 let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
 let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
-let analysisSequence=Promise.resolve(),photoRequest,photoTask,roofRequest,buildingTask,buildingFocus=null,detailTimer;
+let analysisSequence=Promise.resolve(),photoRequest,photoTask,roofRequest,buildingTask,buildingFocus=null,detailTimer,buildingProof=false;
 const trace={};
 let appleURL,appleTask=0;
 const appleCompatible=$('openApple').relList?.supports?.('ar')||
@@ -57,7 +57,7 @@ function rpc(file){
   worker.postMessage({id,type,args});
  });
 }
-const load=rpc('lahars-ar-data.js?v=texturas1');
+const load=rpc('lahars-ar-data.js?v=edificios2');
 const timeline=fetch('data/lahar-study-times/timeline.json').then(r=>r.ok?r.json():null).catch(()=>null);
 let lidarReferences;
 function bridges(){
@@ -296,14 +296,16 @@ async function build(force=false){
   if(force||!shapeLoad)shapeLoad=load('inventory',{bounds:data.terrain.bbox});
   const {result,ms}=await shapeLoad;
   if(token!==generation||!$('buildings').checked)return;
-  view.setBuildings(result,qualityPresets[currentQuality()][2],parameters.get('edificio'),buildingFocus);
+  buildingProof=result.proofMatched;
+  if(!result.complete)shapeLoad=null;
+  view.setBuildings(result.rows,qualityPresets[currentQuality()][2],parameters.get('edificio'),buildingFocus);
   const roofs=loadRoofs(token);
   trace.buildingsMs=ms;
   trace.buildings=view.stats().buildings;
   updateExposure();
   await roofs;
  }catch(error){
-  if(token===generation){shapeLoad=null;status('Las construcciones no pudieron cargarse. El recorrido sigue disponible.');}
+  if(token===generation){shapeLoad=null;status('No se pudieron cargar las construcciones. Desactiva y activa «Edificios» para reintentar.');}
  }
 }
 $('buildings').onchange=()=>{buildingTask=build();};
@@ -328,6 +330,12 @@ $('theme').onchange=()=>{
 };
 async function updateExposure(){
  if(!view||!data||(!$('theme').checked&&selectedSlot==null))return;
+ if(!buildingProof){
+  const message='La revisión de huellas aún no está disponible. Puedes consultar el análisis en Cesium.';
+  $('stats').textContent=message;
+  if(selectedSlot!=null)$('buildingMetrics').textContent=message;
+  return;
+ }
  const serial=++revision;
  const args={frame,all:$('maximum').checked,slot:selectedSlot};
  try{
@@ -382,7 +390,7 @@ async function reload(){
  $('back').href=endpoint();
  $('closeCard').click();
  revision++;shapeLoad=exposureConfig=null;
- clearTimeout(detailTimer);buildingFocus=null;
+ clearTimeout(detailTimer);buildingFocus=null;buildingProof=false;
  photoRequest?.abort();$('imageCredit').hidden=true;clearApple();
  data=null;
  status('Cargando el terreno y los resultados…');

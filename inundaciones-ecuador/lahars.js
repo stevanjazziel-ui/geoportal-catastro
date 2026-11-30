@@ -96,13 +96,19 @@
  function error(e){stop();$('loading').hidden=false;$('loading').textContent='No se pudo cargar el visor: '+e.message;}
  async function compressed(asset,Type){
   const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
-  const url=(!local&&asset.url)||root+asset.file,suffix=asset.sha256?'?sha='+asset.sha256.slice(0,16):'';
+  const url=(!local&&asset.url)||asset.path||root+asset.file,suffix=asset.sha256?'?sha='+asset.sha256.slice(0,16):'';
   const rawRoot='https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/';
   const mirror='https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@main/';
   async function read(location){
-   const response=await fetch(location+suffix,{signal:AbortSignal.timeout(50000)});
+   const response=await fetch(location+suffix,{signal:AbortSignal.timeout(asset.timeout??50000)});
    if(!response.ok)throw Error('No se pudo descargar '+asset.file+' (HTTP '+response.status+')');
-   return response.arrayBuffer();
+   const bytes=await response.arrayBuffer();
+   if(asset.sha256){
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    const hex=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(hex!==asset.sha256)throw Error('Descarga incompleta o diferente a la publicada');
+   }
+   return bytes;
   }
   let bytes;
   try{bytes=await read(url);}
@@ -110,7 +116,6 @@
    if(!asset.sha256||!url.startsWith(rawRoot))throw error;
    bytes=await read(mirror+url.slice(rawRoot.length));
   }
-  if(asset.sha256){const digest=await crypto.subtle.digest('SHA-256',bytes);const hex=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');if(hex!==asset.sha256)throw Error('Descarga incompleta o diferente a la publicada');}
   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const buffer=await new Response(stream).arrayBuffer();return Type?new Type(buffer):JSON.parse(new TextDecoder().decode(buffer));
  }
@@ -660,7 +665,7 @@
    in vec3 v_positionEC;
    in vec3 v_normalEC;
    const bool closeup=${slots===0};
-   const vec2 atlasSize=vec2(${atlas.canvas.width}.0,${atlas.canvas.height}.0);
+   const vec2 atlasSize=vec2(${atlas.width??atlas.canvas.width}.0,${atlas.height??atlas.canvas.height}.0);
 
    // Fade repeated details at a distance to keep oblique drone views stable.
    float band(float x,float halfWidth,float aa){
@@ -694,13 +699,13 @@
      czm_materialInput roofInput;
      roofInput.st=vec2(pixel.x/atlasSize.x,1.0-pixel.y/atlasSize.y);
      roofInput.normalEC=vec3(0.0,0.0,1.0);
-     vec3 aerial=czm_getMaterial(roofInput).diffuse;
+     czm_material aerial=czm_getMaterial(roofInput);
      float detail=1.0-smoothstep(0.12,0.35,length(fwidth(v_roofPosition)));
      float nearRoof=1.0-smoothstep(0.42,2.2,length(fwidth(v_surface.xy)));
      float grain=(noise(v_surface.xy*0.92)-0.5)*0.15*nearRoof;
      float wear=(noise(v_surface.xy*0.24+v_style.y*13.0)-0.5)*0.20;
      float seam=band(v_surface.y/.83,.042,.025)*nearRoof*.11;
-     vec3 roof=mix(v_roof*(0.95+grain+wear-seam),aerial,step(1.0,v_roofRegion.z)*detail*0.97);
+     vec3 roof=mix(v_roof*(0.95+grain+wear-seam),aerial.diffuse,step(1.0,v_roofRegion.z)*detail*0.97*aerial.alpha);
      if(closeup){
       float fine=1.0-smoothstep(.07,.23,length(fwidth(v_surface.xy)));
       float aggregate=(noise(v_surface.xy*17.0)-.5)*.13*fine;
@@ -821,25 +826,29 @@
   return appearance;
  }
 
- function roofAtlas(bytes,featureCount){
+ function roofAtlas(bytes,featureCount,cap=4096){
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=1;
   if(!bytes||bytes.length<4)return {canvas};
   const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  const width=data.getUint16(0,true),height=data.getUint16(2,true);
-  const indexLength=featureCount*6;
-  if(!width||!height||width>4096||height>4096||bytes.length!==4+indexLength+3*width*height)return {canvas};
-  canvas.width=width;canvas.height=height;
-  const context=canvas.getContext('2d');
-  const image=context.createImageData(width,height);
-  for(let src=4+indexLength,dst=0;dst<image.data.length;src+=3,dst+=4){
-   image.data[dst]=bytes[src];image.data[dst+1]=bytes[src+1];image.data[dst+2]=bytes[src+2];image.data[dst+3]=255;
-  }
-  context.putImageData(image,0,0);
-  return {canvas,index:feature=>{
+  const width=data.getUint16(0,true),height=data.getUint16(2,true),header=4+featureCount*6;
+  const hasPixels=bytes.length===header+3*width*height;
+  if(!width||!height||width>4096||height>4096||(!hasPixels&&bytes.length!==header))return {canvas};
+  const layout={canvas,width,height,ready:hasPixels,index:feature=>{
    const p=4+feature*6;
    return [data.getUint16(p,true),data.getUint16(p+2,true),data.getUint16(p+4,true)];
   }};
+  if(!hasPixels)return layout;
+  const w=Math.min(width,cap),h=Math.min(height,cap);
+  canvas.width=w;canvas.height=h;
+  const context=canvas.getContext('2d'),image=context.createImageData(w,h),pixels=image.data;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const src=header+(Math.floor((y+.5)*height/h)*width+Math.floor((x+.5)*width/w))*3;
+   const dst=(y*w+x)*4;
+   pixels[dst]=bytes[src];pixels[dst+1]=bytes[src+1];pixels[dst+2]=bytes[src+2];pixels[dst+3]=255;
+  }
+  context.putImageData(image,0,0);
+  return layout;
  }
 
  function updateBuildingVisibility(){
@@ -1039,30 +1048,30 @@
  async function buildings(){
   const supportedFootprints=['c0ffe6b158443f76','46986134ccf2e9ea'];
   const hasSurfaceData=supportedFootprints.includes(meta.buildings.sha256?.slice(0,16));
-  const readSurface=(file,sha256)=>hasSurfaceData?compressed({file,sha256,
+  const readSurface=(file,sha256,timeout)=>hasSurfaceData?compressed({file,sha256,timeout,
    url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+file},Uint8Array).catch(()=>null):null;
   const revisionFile='building-revision-20261124-v4.json.gz';
-  const revisionsAsset={file:revisionFile,sha256:'ec7d036e62bca23ed23c420cee4b6a32aa176e960a81cef3820a03da571976a8',
+  const revisionsAsset={file:revisionFile,timeout:8500,sha256:'ec7d036e62bca23ed23c420cee4b6a32aa176e960a81cef3820a03da571976a8',
    url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+revisionFile};
   const lidarFile='building-lidar-sangolqui-20261127-v1.json.gz';
-  const lidarAsset={file:lidarFile,sha256:'e0f52ddd17dc9f668f8c8c6c177a6b8677d628324380b51aaf3e238e413a939b',
+  const lidarAsset={file:lidarFile,timeout:8500,sha256:'e0f52ddd17dc9f668f8c8c6c177a6b8677d628324380b51aaf3e238e413a939b',
    url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+lidarFile};
   const auditAssets=[
    ['confirmacion-retornos-edificios-20261128.json.gz','45d292c632f2e9b0fe86e50aa0138ef94f0cf4d7fa434796f154f2ca01440768'],
    ['confirmacion-bordes-edificios-20261128.json.gz','81757f65045741d29ff865892b27a834681b5c90d1de68a57b061f09bc8f65c6'],
    ['revision-individual-cruces-20261128.json.gz','f4b82fbbc77e4118eb2dea64ac337119089fe08da41e7f46a64817be9071ed62'],
    ['revision-integral-edificios-20261128.json.gz','d2efe74e69cefc689bf57b8df36fee0f91ff413172d4a45282b089d9562b8661']
-  ].map(([file,sha256])=>({file,sha256,url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+file}));
+  ].map(([file,sha256])=>({file,sha256,timeout:6500,url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+file}));
   let auditHash,campusHash;
   async function loadAudit(){
-   for(const asset of auditAssets){
-    try{const value=await compressed(asset);auditHash=asset.sha256;return value;}
-    catch(_){/* Keep the most recent available review. */}
-   }
-   return null;
+   const read=asset=>compressed(asset).then(value=>({value,sha256:asset.sha256})).catch(()=>null);
+   const latest=await read(auditAssets[0]);
+   const available=latest??(await Promise.all(auditAssets.slice(1).map(read))).find(Boolean);
+   auditHash=available?.sha256;
+   return available?.value??null;
   }
   async function readCampus(){
-   const response=await fetch(root+'referencia-lidar/ajustes-espe.json');
+   const response=await fetch(root+'referencia-lidar/ajustes-espe.json',{signal:AbortSignal.timeout(8500)});
    if(!response.ok)return null;
    const bytes=await response.arrayBuffer();
    if(crypto.subtle){
@@ -1071,13 +1080,13 @@
    }
    return JSON.parse(new TextDecoder().decode(bytes));
   }
-  const [json,materials,roofBytes,revision,windowPortrait,lidar,roofModels,campusCorrections,fullAudit]=await Promise.all([compressed(meta.buildings),
-   readSurface('building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d'),
-   readSurface('building-roof-atlas-v2.bin.gz','4e240643a81ca5cc0be53fc6cb2bb01e92442435a7e9bc41bae492c586dc9dbc'),
+  const [json,materials,roofIndex,revision,windowPortrait,lidar,roofModels,campusCorrections,fullAudit]=await Promise.all([compressed(meta.buildings),
+   readSurface('building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d',8000),
+   hasSurfaceData?compressed({path:'lahars-cubiertas-indice.bin.gz',sha256:'bde39107689ea72237b38596b289eb43a3a5410c4c94d7a4ff6eaadfba2e832b',timeout:6500},Uint8Array).catch(()=>null):null,
    hasSurfaceData?compressed(revisionsAsset).catch(()=>null):null,
    C.Resource.fetchImage({url:root+'persona-ventana-espe.webp?v=1'}).catch(()=>null),
    hasSurfaceData?compressed(lidarAsset).catch(()=>null):null,
-   hasSurfaceData?compressed({file:'cubiertas-lidar-3d-20261127-v1.json.gz',sha256:'5f84037566b3e84fd3eacfb6a4cabfc2e9a9b980702cef4d99617c710b787589',url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+'cubiertas-lidar-3d-20261127-v1.json.gz'}).catch(()=>null):null,
+   hasSurfaceData?compressed({file:'cubiertas-lidar-3d-20261127-v1.json.gz',timeout:10000,sha256:'5f84037566b3e84fd3eacfb6a4cabfc2e9a9b980702cef4d99617c710b787589',url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+'cubiertas-lidar-3d-20261127-v1.json.gz'}).catch(()=>null):null,
    hasSurfaceData?readCampus().catch(()=>null):null,
    hasSurfaceData?loadAudit():null]);
   const verified=revision?.schema===1&&revision.cadastre.includes(meta.buildings.sha256)?revision:null;
@@ -1085,7 +1094,7 @@
   const audit=verified&&fullAudit?.schema===1&&fullAudit.revisionSha256===revisionsAsset.sha256&&
    fullAudit.cadastre.includes(meta.buildings.sha256)?fullAudit:null;
   const styles=materials?.length===json.features.length*5?materials:null;
-  const atlas=roofAtlas(roofBytes,json.features.length);
+  const atlas=roofAtlas(roofIndex,json.features.length);
   const origin=C.Cartesian3.fromDegrees(-78.44,-.33);
   const axes=C.Transforms.eastNorthUpToFixedFrame(origin);
   const local=C.Matrix4.inverseTransformation(axes,new C.Matrix4());
@@ -1219,6 +1228,15 @@
    portraitBuilding=viewer.scene.primitives.add(new C.Primitive({geometryInstances:portraitInstances,
     appearance:createAppearance(roofAtlas(null,0),windowPortrait),asynchronous:false,show:false}));
   }
+  const texturedBuildingMesh=buildingMesh;
+  const atlasLoad=atlas.index?readSurface('building-roof-atlas-v2.bin.gz','4e240643a81ca5cc0be53fc6cb2bb01e92442435a7e9bc41bae492c586dc9dbc').then(bytes=>{
+   if(!bytes||viewer.isDestroyed()||texturedBuildingMesh.isDestroyed())return;
+   const photo=roofAtlas(bytes,json.features.length,matchMedia('(pointer:coarse)').matches?2048:4096);
+   if(!photo.ready||photo.width!==atlas.width||photo.height!==atlas.height)return;
+   atlas.canvas=photo.canvas;atlas.ready=true;
+   texturedBuildingMesh.appearance.material.uniforms.roofImage=atlas.canvas;
+   viewer.scene.requestRender();
+  }).catch(()=>{}):null;
   function miniBuilding(record){
    const [x,y,width]=record.region;
    const texture=roofAtlas(null,0);
@@ -1228,15 +1246,30 @@
     floorRows:attr([record.floorRows]),roofBox:attr(record.roofBox),
     illustratedWindow:attr(record.windowShader||[0,0,0,0]),exposureSlot:attr([0])
    };
-   if(width&&record.atlas){
-    texture.canvas.width=texture.canvas.height=width;
-    texture.canvas.getContext('2d').drawImage(record.atlas.canvas,x,y,width,width,0,0,width,width);
+   const hasRoof=width&&record.atlas;
+   if(hasRoof){
+    texture.width=texture.height=width;
     attributes.roofRegion=attr([0,0,width]);
    }else attributes.roofRegion=attr([0,0,0]);
-   return new C.Primitive({
+   const appearance=createAppearance(texture,record.windowImage,0);
+   const primitive=new C.Primitive({
     geometryInstances:buildingGeometries(record).map(geometry=>new C.GeometryInstance({geometry,attributes})),
-    appearance:createAppearance(texture,record.windowImage,0),asynchronous:false,allowPicking:false
+    appearance,asynchronous:false,allowPicking:false
    });
+   if(hasRoof){
+    function paintRoof(){
+     if(!atlas.ready||primitive.isDestroyed())return;
+     const crop=document.createElement('canvas');
+     crop.width=crop.height=width;
+     const sx=atlas.canvas.width/atlas.width,sy=atlas.canvas.height/atlas.height;
+     crop.getContext('2d').drawImage(atlas.canvas,x*sx,y*sy,width*sx,width*sy,0,0,width,width);
+     appearance.material.uniforms.roofImage=crop;
+     exposure?.redrawMini();
+    }
+    if(atlas.ready)paintRoof();
+    else void atlasLoad?.then(paintRoof);
+   }
+   return primitive;
   }
   exposure?.register(records,appearances,miniBuilding,{
    slots:features.length,count:records.size,cadastre:meta.buildings.sha256,
@@ -1246,7 +1279,12 @@
   });
   $('buildingSource').disabled=false;
   updateBuildingVisibility();
-  $('buildingStatus').hidden=true;
+  const removeReadyListener=viewer.scene.postRender.addEventListener(()=>{
+   if(buildingMesh.ready&&(!supplementalBuildings?.show||supplementalBuildings.ready)){
+    $('buildingStatus').hidden=true;
+    removeReadyListener();
+   }
+  });
   viewer.scene.requestRender();
   queueBuildingShadows(shadowFootprints);
   if(windowDetail&&params.get('detalle')==='ventana')focusIllustratedWindow(windowDetail);
@@ -1380,6 +1418,21 @@
    $('pita').title='No respondió el trazado del Pita';
    $('santaClara').title='No respondió el trazado de Santa Clara';
   });
-  buildings().catch(()=>{$('buildingStatus').textContent='No se pudieron cargar los edificios. El cálculo del flujo sigue disponible.';});
+  async function loadBuildings(){
+   $('retryBuildings').hidden=true;
+   $('buildingStatus').textContent='Cargando edificaciones 3D…';
+   $('buildingStatus').hidden=false;
+   try{await buildings();}
+   catch(_){
+    for(const layer of [buildingMesh,supplementalBuildings,portraitBuilding]){
+     if(layer)viewer.scene.primitives.remove(layer);
+    }
+    buildingMesh=supplementalBuildings=portraitBuilding=undefined;
+    $('buildingStatus').textContent='No se pudieron cargar las edificaciones. Puedes volver a intentar.';
+    $('retryBuildings').hidden=false;
+   }
+  }
+  $('retryBuildings').onclick=loadBuildings;
+  void loadBuildings();
  }catch(e){error(e);}
 })();
