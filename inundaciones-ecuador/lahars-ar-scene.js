@@ -38,7 +38,8 @@ export function makeScene(stage,onPick,onNavigate){
   renderer.setPixelRatio(Math.min(devicePixelRatio,quality));
   renderer.setSize(stage.clientWidth,stage.clientHeight,false);
  }
- new ResizeObserver(resize).observe(stage);
+ if(typeof ResizeObserver==='function')new ResizeObserver(resize).observe(stage);
+ else window.addEventListener('resize',resize);
  function drop(node){
   if(!node)return;
   node.removeFromParent();

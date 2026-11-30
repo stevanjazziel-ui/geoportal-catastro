@@ -1,6 +1,6 @@
-import {makeScene} from './lahars-ar-scene.js?v=zoom2';
+import {makeScene} from './lahars-ar-scene.js?v=compatibilidad1';
 import {photo,roofAtlas} from './lahars-ar-imagery.js?v=zoom2';
-import {useXR,useMarker} from './lahars-ar-tracking.js?v=mesa1';
+import {useXR,useMarker} from './lahars-ar-tracking.js?v=compatibilidad1';
 import {showPortalQR} from './lahars-ar-share.js';
 
 const $=id=>document.getElementById(id);
@@ -10,7 +10,12 @@ const valid=(id)=>[...$(id).options].some(option=>option.value===parameters.get(
 for(const id of ['scenario','sector'])if(valid(id))$(id).value=parameters.get(id);
 $('maximum').checked=parameters.get('all')==='1';
 const stage=$('stage'), status=text=>{$('status').textContent=text;};
-const qualityPresets={low:[.85,4,1400],medium:[1.2,2,3600],high:[1.65,1,7600]};
+const lightweight=parameters.get('ligero')==='1'||(navigator.deviceMemory??4)<=2;
+const qualityPresets={low:lightweight?[.65,5,450]:[.85,4,1400],medium:[1.2,2,3600],high:[1.65,1,7600]};
+if(lightweight)$('aerial').checked=false;
+const lightLink=new URL(location.href);
+lightLink.searchParams.set('ligero','1');
+$('lightMode').href=lightLink.href;
 const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
 let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
 let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
@@ -57,7 +62,7 @@ function rpc(file){
   worker.postMessage({id,type,args});
  });
 }
-const load=rpc('lahars-ar-data.js?v=edificios2');
+const load=rpc('lahars-ar-data.js?v=compatibilidad1');
 const timeline=fetch('data/lahar-study-times/timeline.json').then(r=>r.ok?r.json():null).catch(()=>null);
 let lidarReferences;
 function bridges(){
@@ -86,13 +91,14 @@ function getRoofs(){
  return roofRequest;
 }
 function loadRoofs(token){
+ if(lightweight&&currentQuality()==='low')return Promise.resolve();
  return getRoofs().then(atlas=>{if(token===generation&&atlas)view.setRoofAtlas(atlas);});
 }
 function currentQuality(){
  const q=$('quality').value;
  return q==='auto'?quality:q;
 }
-if((navigator.deviceMemory??4)<=4||innerWidth<500)quality='low';
+if(lightweight||(navigator.deviceMemory??4)<=4||innerWidth<500)quality='low';
 function renderFrame(){
  if(!data)return;
  clearApple();
@@ -204,7 +210,7 @@ function modeUI(){
  $('capture').disabled=mode==='xr';
 }
 let hasXR=false;
-navigator.xr?.isSessionSupported('immersive-ar').then(result=>{hasXR=result;modeUI();}).catch(()=>{});
+navigator.xr?.isSessionSupported?.('immersive-ar')?.then(result=>{hasXR=result;modeUI();}).catch(()=>{});
 function returned(){
  active=null;mode='3d';zoomPoints.clear();pinch=null;suppressUntil=0;
  document.body.classList.remove('xr');modeUI();status('Vista 3D interactiva');
@@ -220,6 +226,8 @@ function trackingMessage(error,requested){
   if(error.stage==='graphics')return 'El teléfono no pudo preparar la vista de mesa. Prueba calidad Baja o usa el marcador.';
   return 'El navegador no pudo iniciar la vista de mesa. En Android, comprueba Chrome y Servicios de Google Play para RA. También puedes usar el marcador.';
  }
+ if(error.stage==='library')return 'No se pudo descargar el lector del marcador. Revisa la conexión y vuelve a pulsar «Usar marcador».';
+ if(error.stage==='video'&&error.name==='Error')return 'La cámara no entregó imagen. Abre el enlace en Safari o Chrome y vuelve a intentar.';
  if(error.name==='NotFoundError')return 'No se encontró una cámara en este dispositivo. La vista 3D sigue disponible.';
  if(error.name==='NotReadableError'||error.name==='AbortError')return 'La cámara está ocupada o no responde. Cierra las apps que la usan y vuelve a intentar.';
  return 'No se pudo iniciar el seguimiento del marcador. La vista 3D sigue disponible.';
@@ -227,7 +235,8 @@ function trackingMessage(error,requested){
 async function startMode(requested){
  if(active)return;
  if(requested==='marker'&&!navigator.mediaDevices?.getUserMedia){
-  status('El navegador no dio acceso a la cámara. Abre este enlace directamente en Chrome o Safari y permite el acceso.');
+  $('arBrowserHelp').open=true;
+  status('El navegador no dio acceso a la cámara. Si abriste el enlace desde una app, usa «Abrir en el navegador» y permite la cámara.');
   return;
  }
  if(!view){
@@ -240,14 +249,14 @@ async function startMode(requested){
  }
  $('startXR').disabled=$('startMarker').disabled=true;
  try{
-  const events={status,finished:returned,zoomGesture};
+  const events={status,finished:returned,zoomGesture,lightweight};
   active=await (requested==='xr'?useXR(view,$('overlay'),events):useMarker(view,stage,events));
   mode=requested;
   document.body.classList.toggle('xr',mode==='xr');
   modeUI();position();
  }catch(error){
   console.warn('No se inició la modalidad AR',requested,error.name,error.stage);
-  returned();status(trackingMessage(error,requested));
+  returned();status(trackingMessage(error,requested));$('arBrowserHelp').open=true;
  }
  finally{$('startXR').disabled=$('startMarker').disabled=false;}
 }
@@ -311,7 +320,7 @@ async function build(force=false){
 $('buildings').onchange=()=>{buildingTask=build();};
 function setupExposure(){
  const requested=$('scenario').value,proof=data.proof;
- if(!analysis)analysis=rpc('lahars-exposure-worker.js?v=1');
+ if(!analysis)analysis=rpc('lahars-exposure-worker.js?v=compatibilidad1');
  if(!exposureConfig){
   const task=analysisSequence.then(async()=>{
    const {result}=await analysis('init',{proof});
@@ -414,12 +423,21 @@ async function reload(){
   renderFrame();buildingTask=build();
   trace.initialMs=performance.now()-initial;
   if(parameters.has('diagnostico'))window.laharARMetrics=trace;
- }catch(error){if(token===generation)status(error.message+' Puedes regresar al visor Cesium.');}
+ }catch(error){
+  if(token===generation){
+   status(error.message+' Puedes regresar al visor Cesium o abrir el mapa de referencia.');
+   $('arBrowserHelp').open=true;
+  }
+ }
 }
 $('scenario').onchange=reload;
 $('sector').onchange=reload;
 $('quality').onchange=reload;
 try{
  view=makeScene(stage,showBuilding,queueBuildingDetail);
+ view.renderer.domElement.addEventListener('webglcontextlost',()=>{
+  status('El celular se quedó sin recursos gráficos. Abre el modo ligero para volver a intentar.');
+  $('arBrowserHelp').open=true;
+ });
  void reload();
 }catch(error){status('Este navegador no pudo iniciar WebGL. Abre el simulador principal.');}

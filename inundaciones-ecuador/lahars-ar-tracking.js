@@ -70,21 +70,46 @@ export async function useXR(view,overlay,events){
  }catch(error){await session.end().catch(()=>{});throw xrFailure(error,phase);}
 }
 
+function timed(operation,ms,message){
+ let timer;
+ return Promise.race([operation,new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(Error(message)),ms);
+ })]).finally(()=>clearTimeout(timer));
+}
+async function markerLibrary(){
+ const path='@ar-js-org/ar.js@3.4.8/three.js/build/ar-threex.mjs';
+ const missing='No se pudo descargar el lector del marcador.';
+ try{return await timed(import('https://cdn.jsdelivr.net/npm/'+path),10000,missing);}
+ catch(_){return timed(import('https://unpkg.com/'+path),10000,missing);}
+}
 export async function useMarker(view,stage,events){
- const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}}});
+ const devices=navigator.mediaDevices;
+ const stream=await devices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}}}).catch(error=>{
+  if(!['OverconstrainedError','ConstraintNotSatisfiedError'].includes(error.name))throw error;
+  return devices.getUserMedia({audio:false,video:true});
+ });
  const video=document.createElement('video');
- video.muted=true;video.playsInline=true;video.srcObject=stream;stage.prepend(video);
- let context,model;
+ video.muted=true;video.defaultMuted=true;
+ video.setAttribute('muted','');video.setAttribute('playsinline','');
+ video.srcObject=stream;stage.prepend(video);
+ let context,model,closed=false,phase='video';
  function end(){
-  stream.getTracks().forEach(track=>track.stop());video.remove();
-  context?.arController?.dispose?.();
+  if(closed)return;
+  closed=true;
+  stream.getTracks().forEach(track=>track.stop());
+  video.pause();video.srcObject=null;video.remove();
   view.setMode('3d');events.finished();
+  context?.arController?.dispose?.();
  }
  try{
-  const [library]=await Promise.all([import('https://cdn.jsdelivr.net/npm/@ar-js-org/ar.js@3.4.8/three.js/build/ar-threex.mjs'),video.play()]);
-  const {ArToolkitContext,ArMarkerControls}=library;
+  await timed(video.play(),9500,'La cámara se abrió, pero no entregó imagen.');
+  phase='library';
+  const {ArToolkitContext,ArMarkerControls}=await markerLibrary();
+  phase='tracking';
+  const width=Math.min(events.lightweight?480:640,video.videoWidth||640);
+  const height=Math.round(width*(video.videoHeight||480)/(video.videoWidth||640));
   context=new ArToolkitContext({cameraParametersUrl:new URL('./ar-camera.dat',import.meta.url).href,
-   detectionMode:'mono',canvasWidth:640,canvasHeight:480,maxDetectionRate:24,imageSmoothingEnabled:true});
+   detectionMode:'mono',canvasWidth:width,canvasHeight:height,maxDetectionRate:20,imageSmoothingEnabled:true});
   await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(Error('El seguimiento óptico no pudo iniciarse.')),12000);
    context.init(()=>{clearTimeout(timer);resolve();});
@@ -107,5 +132,5 @@ export async function useMarker(view,stage,events){
   });
   for(const track of stream.getTracks())track.addEventListener('ended',end,{once:true});
   return {end};
- }catch(error){end();throw error;}
+ }catch(error){end();throw xrFailure(error,phase);}
 }

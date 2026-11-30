@@ -26,7 +26,13 @@ async function load(proof){
   const check=await crypto.subtle.digest('SHA-256',bytes);
   const actual=Array.from(new Uint8Array(check),v=>v.toString(16).padStart(2,'0')).join('');
   if(actual!==DIGEST)throw Error('El índice de exposición no coincide con la versión publicada.');
-  const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+  let data;
+  if(typeof DecompressionStream!=='undefined')
+   data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+  else{
+   if(!self.fflate)importScripts('lahars-gzip.js?v=1');
+   data=JSON.parse(new TextDecoder().decode(self.fflate.gunzipSync(new Uint8Array(bytes))));
+  }
   if(data.schema!==1)throw Error('La versión del índice de exposición no es compatible.');
   const n=data.cellArea.length,k=data.times.length;
   data.hydro=data.hydro.map(entry=>Object.fromEntries(Object.entries(entry).map(([key,value])=>[key,uint16(value)])));

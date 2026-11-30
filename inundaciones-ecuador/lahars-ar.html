@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lahares de Sangolquí · Realidad aumentada</title>
 <link rel="stylesheet" href="lahars-ar.css?v=20261130-zoom-maximo">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
+<script type="importmap" id="laharARImports">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head><body>
 <header><a id="back" href="lahars.html?vista=conjunta">← Volver al simulador</a><strong>Sangolquí</strong><button id="share">Compartir</button></header>
 <main id="overlay">
@@ -36,9 +36,9 @@
    </div><p id="stats"></p>
   </details>
   <section id="card" hidden aria-label="Exposición de la edificación"><button id="closeCard" aria-label="Cerrar ficha">×</button><h2 id="buildingTitle"></h2><dl id="buildingMetrics"></dl><a id="more">Ver ficha completa en Cesium</a><p>Exposición geométrica de la huella.</p></section>
-  <details><summary>Marcador y ayuda</summary><p>Imprime el marcador en A4 al 100 %. Abre «Usar marcador» y encuadra el cuadrado completo sobre una mesa. Separa o junta dos dedos sobre la maqueta para cambiar el zoom. Gíralos juntos para rotar la vista. Pon los dos dedos alrededor del edificio que quieras acercar.</p><p><a href="ar-marcador.pdf" download>Imprimir PDF</a> · <a href="ar-marcador.png" download>Descargar PNG</a> · <a href="lahars-ar-metodo.html">Datos y pruebas</a></p></details>
+  <details id="arBrowserHelp"><summary>Marcador y ayuda</summary><p>Imprime el marcador en A4 al 100 %. Abre «Usar marcador» y encuadra el cuadrado completo sobre una mesa. Separa o junta dos dedos sobre la maqueta para cambiar el zoom. Gíralos juntos para rotar la vista. Pon los dos dedos alrededor del edificio que quieras acercar.</p><p><a href="ar-marcador.pdf" download>Imprimir PDF</a> · <a href="ar-marcador.png" download>Descargar PNG</a> · <a href="lahars-ar-metodo.html">Datos y pruebas</a></p><p><a id="lightMode" href="lahars-ar.html?ligero=1">Abrir modo ligero</a> · <a href="revision-tramos-lahares.html">Mapa y estudios de referencia</a></p></details>
   <p class="note">Escenarios simulados para exploración. Consulta los mapas y avisos oficiales para decisiones de emergencia.</p>
  </section>
 </main>
 <dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
-<script type="module" src="lahars-ar.js?v=20261130-carga-edificios"></script></body></html>
+<script src="lahars-ar-bootstrap.js?v=1" id="arBootstrap" data-entry="lahars-ar.js?v=20261130-compatibilidad"></script></body></html>

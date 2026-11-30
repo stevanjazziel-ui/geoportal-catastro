@@ -22,9 +22,12 @@ function once(key,fn){
  return cache.get(key);
 }
 async function fetchBytes(url,timeout=35000){
- const res=await fetch(url,{signal:AbortSignal.timeout(timeout)});
- if(!res.ok)throw Error('No se pudo abrir '+url.split('/').pop());
- return res.arrayBuffer();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+ try{
+  const res=await fetch(url,{signal:controller.signal});
+  if(!res.ok)throw Error('No se pudo abrir '+url.split('/').pop());
+  return await res.arrayBuffer();
+ }finally{clearTimeout(timer);}
 }
 async function asset(spec,Type,timeout){
  const {file,sha256,url}=spec, query=sha256?'?sha='+sha256.slice(0,16):'';
@@ -40,7 +43,10 @@ async function asset(spec,Type,timeout){
  return Type?new Type(bytes):JSON.parse(new TextDecoder().decode(bytes));
 }
 function inflate(bytes){
- return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ if(typeof DecompressionStream!=='undefined')
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ if(!self.fflate)importScripts('lahars-gzip.js?v=1');
+ return self.fflate.gunzipSync(new Uint8Array(bytes)).buffer;
 }
 const manifest=key=>once('manifest-'+key,()=>asset({file:key==='pita'?'manifest.json':'manifest-cop30.json'}));
 const relief=async (key)=>{
