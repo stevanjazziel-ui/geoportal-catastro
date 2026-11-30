@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lahares de Sangolquí · Realidad aumentada</title>
+<link rel="stylesheet" href="lahars-ar.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
+</head><body>
+<header><a id="back" href="lahars.html?vista=conjunta">← Volver al simulador</a><strong>Sangolquí</strong><button id="share">Compartir</button></header>
+<main id="overlay">
+ <section id="stage" aria-label="Maqueta territorial">
+  <div id="status" role="status">Preparando la maqueta 3D…</div>
+  <div id="arMode"><button id="startXR" hidden>Colocar sobre una mesa</button><button id="startMarker" hidden>Usar marcador</button><button id="exitAR" hidden>Volver a 3D</button><button id="reposition" hidden>Reubicar</button></div>
+  <button id="reset" class="map-button">Centrar</button>
+ </section>
+ <section id="controls" aria-label="Controles del escenario">
+  <div class="choices">
+   <label>Escenario<select id="scenario"><option value="both">Ambos ríos</option><option value="pita">Pita</option><option value="santa">Santa Clara</option></select></label>
+   <label>Sector<select id="sector"><option value="valle">Valle completo</option><option value="espe">Sangolquí y ESPE</option><option value="rafael">San Rafael y San Luis</option><option value="caldera">La Caldera</option></select></label>
+  </div>
+  <div class="clock"><button id="play" aria-label="Reproducir" disabled>▶</button><button id="restart" aria-label="Reiniciar">↺</button><label><output id="minute">0 min</output><input id="time" type="range" min="0" max="50" value="0" disabled aria-label="Minutos simulados"></label></div>
+  <div class="choices">
+   <label class="check"><input id="maximum" type="checkbox"> Todo el recorrido</label>
+   <label>Velocidad<select id="speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+  </div>
+  <div class="legend" aria-label="Espesor simulado"><span><i style="background:#ffd47b"></i>5–50 cm</span><span><i style="background:#f2964c"></i>50 cm–2 m</span><span><i style="background:#b9502e"></i>Más de 2 m</span></div>
+  <details><summary>Vista y edificaciones</summary>
+   <div class="choices"><label>Opacidad del lahar<input id="opacity" type="range" min="15" max="100" value="88"></label>
+    <label>Calidad<select id="quality"><option value="auto">Automática</option><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option></select></label>
+    <label id="scaleRow" hidden>Tamaño<input id="scale" type="range" min="0.15" max="1.2" step="0.01" value="0.45"></label>
+    <label id="rotateRow" hidden>Giro<input id="rotation" type="range" min="-180" max="180" value="0"></label>
+   </div>
+   <div class="choices"><label class="check"><input id="buildings" type="checkbox"> Edificios</label><label class="check"><input id="labels" type="checkbox" checked> Etiquetas</label><label class="check"><input id="theme" type="checkbox"> Colores de exposición</label><button id="capture">Capturar imagen</button></div>
+   <div id="themeLegend" class="legend" hidden aria-label="Exposición geométrica">
+    <span><i style="background:#377b4a"></i>0 %</span><span><i style="background:#e3bc44"></i>0–25 %</span>
+    <span><i style="background:#e89138"></i>25–50 %</span><span><i style="background:#ca5d28"></i>50–75 %</span>
+    <span><i style="background:#b8323c"></i>75–100 %</span>
+   </div><p id="stats"></p>
+  </details>
+  <section id="card" hidden aria-label="Exposición de la edificación"><button id="closeCard" aria-label="Cerrar ficha">×</button><h2 id="buildingTitle"></h2><dl id="buildingMetrics"></dl><a id="more">Ver ficha completa en Cesium</a><p>Exposición geométrica de la huella.</p></section>
+  <details><summary>Marcador y ayuda</summary><p>Imprime el marcador en A4 al 100 %. Abre «Usar marcador» y encuadra el cuadrado completo sobre una mesa. Para cambiar de modalidad, vuelve a 3D.</p><p><a href="ar-marcador.pdf" download>Imprimir PDF</a> · <a href="ar-marcador.png" download>Descargar PNG</a> · <a href="lahars-ar-metodo.html">Datos y pruebas</a></p></details>
+  <p class="note">Escenarios simulados para exploración. Consulta los mapas y avisos oficiales para decisiones de emergencia.</p>
+ </section>
+</main>
+<dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
+<script type="module" src="lahars-ar.js"></script></body></html>

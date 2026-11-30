@@ -1,0 +1,267 @@
+import {makeScene} from './lahars-ar-scene.js';
+import {useXR,useMarker} from './lahars-ar-tracking.js';
+import {showPortalQR} from './lahars-ar-share.js';
+
+const $=id=>document.getElementById(id);
+const fmt=(x,d=1)=>Number(x).toLocaleString('es-EC',{maximumFractionDigits:d});
+const parameters=new URLSearchParams(location.search);
+const valid=(id)=>[...$(id).options].some(option=>option.value===parameters.get(id));
+for(const id of ['scenario','sector'])if(valid(id))$(id).value=parameters.get(id);
+$('maximum').checked=parameters.get('all')==='1';
+$('buildings').checked=$('sector').value!=='valle';
+const stage=$('stage'), status=text=>{$('status').textContent=text;};
+const hasMarker=Boolean(navigator.mediaDevices?.getUserMedia);
+const qualityPresets={low:[.85,4,600],medium:[1.2,2,2500],high:[1.65,1,7600]};
+const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
+let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
+let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
+let analysisSequence=Promise.resolve();
+const trace={};
+const initial=performance.now();
+function endpoint(){
+ const url=new URL('lahars.html',location.href);
+ if($('scenario').value==='both')url.searchParams.set('vista','conjunta');
+ if($('scenario').value==='pita')url.searchParams.set('rio','pita');
+ if($('scenario').value==='santa')url.searchParams.set('escenario','espe');
+ return url;
+}
+function shareLink(){
+ const url=new URL('lahars-ar.html',location.href);
+ for(const [key,value] of Object.entries({...scope(),t:frame,all:$('maximum').checked?'1':'0'}))url.searchParams.set(key,value);
+ return url.href;
+}
+$('back').href=endpoint();
+$('share').onclick=()=>showPortalQR(shareLink());
+$('closeQR').onclick=()=>$('qrDialog').close();
+$('closeCard').onclick=()=>{selectedSlot=null;$('card').hidden=true;view?.select(null);};
+function rpc(file){
+ const worker=new Worker(file);
+ const pending=new Map();
+ let sequence=0;
+ worker.onmessage=({data:{id,result,error,ms}})=>{
+  const task=pending.get(id);
+  if(!task)return;
+  pending.delete(id);
+  if(error)task.reject(Error(error));else task.resolve({result,ms});
+ };
+ worker.onerror=()=>{
+  for(const task of pending.values())task.reject(Error('No se pudo preparar el recurso.'));
+  pending.clear();
+ };
+ return (type,args)=>new Promise((resolve,reject)=>{
+  const id=++sequence;
+  pending.set(id,{resolve,reject});
+  worker.postMessage({id,type,args});
+ });
+}
+const load=rpc('lahars-ar-data.js');
+const timeline=fetch('data/lahar-study-times/timeline.json').then(r=>r.ok?r.json():null).catch(()=>null);
+let lidarReferences;
+function bridges(){
+ if($('sector').value==='valle')return [];
+ lidarReferences??=fetch('data/sangolqui-lahars/referencia-lidar/capas.json').then(r=>r.ok?r.json():null)
+  .then(data=>data?.bridges??[]).catch(()=>[]);
+ return lidarReferences;
+}
+function currentQuality(){
+ const q=$('quality').value;
+ return q==='auto'?quality:q;
+}
+if((navigator.deviceMemory??4)<=4||innerWidth<500)quality='low';
+function renderFrame(){
+ if(!data)return;
+ $('time').value=frame;
+ $('minute').textContent=$('maximum').checked?'Todo el recorrido':fmt(data.times[frame]/60)+' min';
+ $('time').disabled=$('maximum').checked;
+ const start=performance.now();
+ view.renderFlow(data.values,$('maximum').checked?data.times.length:frame,Number($('opacity').value)/100);
+ trace.frameMs=performance.now()-start;
+ updateExposure();
+}
+function stop(){
+ clearInterval(playback);playback=null;$('play').textContent='▶';$('play').ariaLabel='Reproducir';
+}
+function play(){
+ if(!data)return;
+ if(playback){stop();return;}
+ if($('maximum').checked||frame>=data.times.length-1)frame=0;
+ $('maximum').checked=false;
+ $('play').textContent='Ⅱ';$('play').ariaLabel='Pausar';
+ renderFrame();
+ playback=setInterval(()=>{
+  frame++;
+  renderFrame();
+  if(frame>=data.times.length-1)stop();
+ },950/Number($('speed').value));
+}
+function position(){
+ view.representation(Number($('scale').value),Number($('rotation').value)*Math.PI/180);
+}
+function modeUI(){
+ $('startXR').hidden=mode!=='3d'||!trackingStarted||!hasXR;
+ $('startMarker').hidden=mode!=='3d'||!trackingStarted||!hasMarker;
+ $('exitAR').hidden=mode==='3d';
+ $('reposition').hidden=mode!=='xr';
+ $('scaleRow').hidden=$('rotateRow').hidden=mode==='3d';
+ $('reset').hidden=mode!=='3d';
+ $('capture').disabled=mode==='xr';
+}
+let hasXR=false;
+navigator.xr?.isSessionSupported('immersive-ar').then(result=>{hasXR=result;modeUI();}).catch(()=>{});
+function returned(){
+ active=null;mode='3d';document.body.classList.remove('xr');modeUI();status('Vista 3D interactiva');
+}
+async function startMode(requested){
+ if(!view||!data||active)return;
+ $('startXR').disabled=$('startMarker').disabled=true;
+ try{
+  const events={status,finished:returned};
+  active=await (requested==='xr'?useXR(view,$('overlay'),events):useMarker(view,stage,events));
+  mode=requested;
+  document.body.classList.toggle('xr',mode==='xr');
+  modeUI();position();
+ }catch(error){returned();status(error.name==='NotAllowedError'?'Se bloqueó la cámara o el permiso de realidad aumentada. Puedes seguir en 3D.':'No se pudo iniciar el seguimiento. Puedes probar otro modo o seguir en 3D.');}
+ finally{$('startXR').disabled=$('startMarker').disabled=false;}
+}
+$('startXR').onclick=()=>startMode('xr');
+$('startMarker').onclick=()=>startMode('marker');
+$('exitAR').onclick=()=>active?.end();
+$('reposition').onclick=()=>active?.relocate?.();
+$('reset').onclick=()=>view?.reset();
+$('scale').oninput=$('rotation').oninput=position;
+$('play').onclick=play;
+$('restart').onclick=()=>{stop();frame=0;$('maximum').checked=false;renderFrame();};
+$('speed').onchange=()=>{if(playback){stop();play();}};
+$('maximum').onchange=()=>{stop();renderFrame();};
+$('time').oninput=()=>{stop();frame=Number($('time').value);renderFrame();};
+$('opacity').oninput=renderFrame;
+$('labels').onchange=()=>view?.showReferences($('labels').checked);
+$('capture').onclick=()=>{
+ if(!view)return;
+ const a=document.createElement('a');a.href=view.capture();a.download='lahares-sangolqui-3d.png';a.click();
+};
+async function build(force=false){
+ if(!data||!$('buildings').checked){
+  view?.showBuildings(false);
+  if(selectedSlot!=null)$('closeCard').click();
+  return;
+ }
+ const token=generation;
+ try{
+  if(force||!shapeLoad)shapeLoad=load('inventory',{bounds:data.terrain.bbox});
+  const {result,ms}=await shapeLoad;
+  if(token!==generation||!$('buildings').checked)return;
+  view.setBuildings(result,qualityPresets[currentQuality()][2],parameters.get('edificio'));
+  trace.buildingsMs=ms;
+  trace.buildings=view.stats().buildings;
+  updateExposure();
+ }catch(error){
+  if(token===generation){shapeLoad=null;status('Las construcciones no pudieron cargarse. El recorrido sigue disponible.');}
+ }
+}
+$('buildings').onchange=()=>build();
+function setupExposure(){
+ const requested=$('scenario').value,proof=data.proof;
+ if(!analysis)analysis=rpc('lahars-exposure-worker.js?v=1');
+ if(!exposureConfig){
+  const task=analysisSequence.then(async()=>{
+   const {result}=await analysis('init',{proof});
+   exposureColor=result.colors;
+   return analysis('configure',{scenario:requested,threshold:5,cuts:[25,50,75]});
+  });
+  exposureConfig=task;
+  analysisSequence=task.catch(()=>{if(exposureConfig===task)exposureConfig=null;});
+ }
+ return exposureConfig;
+}
+$('theme').onchange=()=>{
+ $('themeLegend').hidden=!$('theme').checked;
+ if($('theme').checked){$('buildings').checked=true;void build();}
+ else{revision++;view?.tint(null,null);$('stats').textContent='';updateExposure();}
+};
+async function updateExposure(){
+ if(!view||!data||(!$('theme').checked&&selectedSlot==null))return;
+ const serial=++revision;
+ const args={frame,all:$('maximum').checked,slot:selectedSlot};
+ try{
+  await setupExposure();
+  if(serial!==revision)return;
+  if($('theme').checked){
+   const {result}=await analysis('snapshot',{...args,theme:true,stats:true});
+   if(serial!==revision)return;
+   view.tint(result.categories,exposureColor);
+   $('stats').textContent=fmt(result.exposed,0)+' edificaciones expuestas · '+fmt(result.m2,0)+' m² en el inventario';
+  }
+  if(args.slot!=null){
+   const {result}=await analysis('details',args);
+   if(serial!==revision||args.slot!==selectedSlot||!result)return;
+   view.select(args.slot,result.exposed);
+   present(result);
+  }
+ }catch(error){
+  if(serial===revision)$('stats').textContent='No se pudo cargar el índice de exposición. Puedes consultar la ficha en Cesium.';
+ }
+}
+function present(result){
+ $('buildingTitle').textContent=result.name||result.id;
+ const num=(v,suffix,decimals=1)=>v==null?'—':fmt(v,decimals)+' '+suffix;
+ const [from,to]=result.arrival??[];
+ const lines=[
+  ['Exposición en este instante',num(result.instantPct,'%')],['Máxima instantánea',num(result.maxPct,'%')],
+  ['Huella acumulada',num(result.accumulatedPct,'%')],['Superficie total',num(result.totalM2,'m²')],
+  ['Superficie expuesta',num(result.shownM2,'m²')],['Superficie sin exposición',num(result.unexposedM2,'m²')],
+  ['Espesor máximo',num(result.maxDepthM,'m',2)],['Llegada',to==null?'—':fmt(from/60)+'–'+fmt(to/60)+' min'],
+  ['Duración muestreada',result.durationS==null?'—':num(result.durationS/60,'min')]
+ ];
+ if(result.maxSpeedMS!=null)lines.push(['Velocidad máxima',num(result.maxSpeedMS*3.6,'km/h')]);
+ $('buildingMetrics').replaceChildren(...lines.flatMap(([label,value])=>{
+  const term=document.createElement('dt'),data=document.createElement('dd');term.textContent=label;data.textContent=value;return [term,data];
+ }));
+}
+function showBuilding(row){
+ if(!row)return;
+ selectedSlot=row.slot;
+ view.select(row.slot);
+ $('card').hidden=false;
+ $('buildingTitle').textContent=row.name||row.id;
+ $('buildingMetrics').textContent='Cargando exposición…';
+ const link=endpoint();link.searchParams.set('edificio',row.id);$('more').href=link;
+ updateExposure();
+}
+async function reload(){
+ if(!view)return;
+ const token=++generation,start=performance.now();
+ stop();$('play').disabled=$('time').disabled=true;
+ $('back').href=endpoint();
+ $('closeCard').click();
+ revision++;shapeLoad=exposureConfig=null;
+ data=null;
+ status('Cargando el terreno y los resultados…');
+ try{
+  const {result,ms}=await load('grid',scope());
+  if(token!==generation)return;
+  data=result;
+  frame=Math.min(frame,data.times.length-1);
+  trace.loadMs=performance.now()-start;
+  trace.workerMs=ms;
+  trace.flowBytes=data.coords.byteLength+data.values.byteLength;
+  const [pixels,stride]=qualityPresets[currentQuality()];
+  view.setQuality(pixels,$('quality').value==='auto');
+  view.setGrid(data.terrain,data.coords,stride);
+  const streams=$('scenario').value==='both'?['Pita','Santa Clara']:[$('scenario').value==='pita'?'Pita':'Santa Clara'];
+  Promise.all([timeline,bridges()]).then(([ref,crossings])=>{if(token===generation&&ref){view.references(ref,streams,crossings);view.showReferences($('labels').checked);}});
+  $('play').disabled=false;
+  trackingStarted=true;modeUI();
+  if(mode==='3d')status('Vista 3D interactiva');
+  renderFrame();void build();
+  trace.initialMs=performance.now()-initial;
+  if(parameters.has('diagnostico'))window.laharARMetrics=trace;
+ }catch(error){if(token===generation)status(error.message+' Puedes regresar al visor Cesium.');}
+}
+$('scenario').onchange=reload;
+$('sector').onchange=()=>{$('buildings').checked=$('sector').value!=='valle';void reload();};
+$('quality').onchange=reload;
+try{
+ view=makeScene(stage,showBuilding);
+ void reload();
+}catch(error){status('Este navegador no pudo iniciar WebGL. Abre el simulador principal.');}

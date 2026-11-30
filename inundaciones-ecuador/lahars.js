@@ -1319,6 +1319,16 @@
   $('sanPedro').onclick=sanPedro;
   $('caldera').onclick=()=>{stop();caldera();};
   $('route').onclick=()=>{showCoverage();route();};
+  $('openAR').onclick=async()=>{
+   const url=new URL('lahars-ar.html',location.href);
+   url.searchParams.set('scenario',joint?'both':archive?'santa':'pita');
+   url.searchParams.set('t',frame);
+   url.searchParams.set('all',$('maximum').checked?'1':'0');
+   if(params.has('edificio'))url.searchParams.set('edificio',params.get('edificio'));
+   if(matchMedia('(pointer:coarse)').matches){location.assign(url.href);return;}
+   try{const {showPortalQR}=await import('./lahars-ar-share.js');await showPortalQR(url.href);}
+   catch(_){location.assign(url.href);}
+  };
   $('time').max=meta.times_s.length-1;
   $('time').oninput=()=>{stop();frame=Number($('time').value);update();};
   $('maximum').onchange=()=>{stop();update();};
