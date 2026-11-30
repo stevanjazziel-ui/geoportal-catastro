@@ -3,6 +3,14 @@ const root='data/sangolqui-lahars/';
 const remote='https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/';
 const mirror='https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@main/inundaciones-ecuador/';
 const cache=new Map();
+const surfaceAssets={
+ materials:['building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d'],
+ roofs:['building-roof-atlas-v2.bin.gz','4e240643a81ca5cc0be53fc6cb2bb01e92442435a7e9bc41bae492c586dc9dbc']
+};
+function surface(name){
+ const [file,sha256]=surfaceAssets[name];
+ return asset({file,sha256,url:remote+root+file},Uint8Array);
+}
 const arAssets={
  revision:['building-revision-20261124-v4.json.gz','ec7d036e62bca23ed23c420cee4b6a32aa176e960a81cef3820a03da571976a8'],
  lidar:['building-lidar-sangolqui-20261127-v1.json.gz','e0f52ddd17dc9f668f8c8c6c177a6b8677d628324380b51aaf3e238e413a939b'],
@@ -113,7 +121,7 @@ async function grid(scenario,sector){
 async function inventory(bounds){
  const rows=await once('buildings',async()=>{
   const m=await manifest('pita');
-  const [base,rev,lidar,audit,campus]=await Promise.all([asset(m.buildings),...Object.values(arAssets).map(([file,sha256])=>asset({file,sha256,url:remote+root+file}))]);
+  const [base,rev,lidar,audit,campus,materials]=await Promise.all([asset(m.buildings),...Object.values(arAssets).map(([file,sha256])=>asset({file,sha256,url:remote+root+file})),surface('materials').catch(()=>null)]);
   if(!rev.cadastre.includes(m.buildings.sha256)||audit.revisionSha256!==arAssets.revision[1]||lidar.revisionSha256!==arAssets.revision[1])
    throw Error('La revisión de edificios difiere del inventario publicado.');
   const extras=[...rev.extras,...audit.new], rows=[];
@@ -128,7 +136,9 @@ async function inventory(bounds){
    const height=fix?.height??(Array.isArray(topo?.height)?null:topo?.height)??(local?lidar.municipal[slot]:lidar.complementary[id])??rev.revisions?.[slot]?.[0]??row.properties?.height_m??row.height;
    if(!geom||!Number.isFinite(height)||height<=0)continue;
    const polygons=geom.type==='Polygon'?[geom.coordinates]:geom.coordinates;
-   rows.push({id,slot,height,polygons,name:fix?.name??null,lon:polygons[0][0][0][0],lat:polygons[0][0][0][1]});
+   const roof=local&&materials?.[slot*5+3]?Array.from(materials.subarray(slot*5,slot*5+3)):row.roofColor??row.color;
+   const floorCount=fix?.levels??(local?rev.revisions?.[slot]?.[1]??row.properties?.floors:row.levels);
+   rows.push({id,slot,height,polygons,roof,floorCount,name:fix?.name??null,lon:polygons[0][0][0][0],lat:polygons[0][0][0][1]});
   }
   return rows;
  });
@@ -138,7 +148,7 @@ async function inventory(bounds){
 self.onmessage=async({data:{id,type,args}})=>{
  try{
   const start=performance.now();
-  const result=type==='grid'?await grid(args.scenario,args.sector):await inventory(args.bounds);
-  self.postMessage({id,result,ms:performance.now()-start},type==='grid'?[result.coords.buffer,result.values.buffer,result.terrain.z.buffer]:[]);
+  const result=type==='grid'?await grid(args.scenario,args.sector):type==='roofs'?await surface('roofs'):await inventory(args.bounds);
+  self.postMessage({id,result,ms:performance.now()-start},type==='grid'?[result.coords.buffer,result.values.buffer,result.terrain.z.buffer]:type==='roofs'?[result.buffer]:[]);
  }catch(error){self.postMessage({id,error:error.message});}
 };

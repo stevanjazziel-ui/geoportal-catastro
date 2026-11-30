@@ -23,8 +23,10 @@ export function makeScene(stage,onPick){
  sun.position.set(-3,8,5);scene.add(sun);
  const ray=new T.Raycaster(), pointer=new T.Vector2();
  let reference,ground,flow,blocks,selected,intersection,lines;
+ let groundTexture,groundColors,shadeColors,roofData,imageCredit='';
  let renderScale=1.3,angle=0,quality=1,adaptive=false,markers,spatial=null,rootMode='3d';
  let shapeBySlot=new Map(),slots;
+ const paint={value:1};
  scene.background=new T.Color(0xe6ebe6);
 
  function resize(){
@@ -38,6 +40,7 @@ export function makeScene(stage,onPick){
  function drop(node){
   if(!node)return;
   node.removeFromParent();
+  if(node===ground){groundTexture?.dispose();groundTexture=null;imageCredit='';}
   node.traverse(object=>{
    object.geometry?.dispose();
    object.material?.map?.dispose();
@@ -109,12 +112,13 @@ export function makeScene(stage,onPick){
   const columns=[];
   for(let i=0;i<side-1;i+=step)columns.push(i);
   columns.push(side-1);
-  const verts=[],colors=[],indices=[];
+  const verts=[],colors=[],indices=[],uv=[];
   const dim=columns.length, shade=new T.Color();
   for(const y of columns)for(const x of columns){
    const xy=meters(T.MathUtils.lerp(w,e,x/(side-1)),T.MathUtils.lerp(n,s,y/(side-1)));
    const h=z[y*side+x]/10;
    verts.push(xy[0],(h-base)/span,xy[1]);
+   uv.push(x/(side-1),1-y/(side-1));
    shade.setRGB(.38+.14*T.MathUtils.clamp((h-2300)/3400,0,1),.43+.08*T.MathUtils.clamp((h-2300)/3400,0,1),.31);
    colors.push(shade.r,shade.g,shade.b);
   }
@@ -124,8 +128,16 @@ export function makeScene(stage,onPick){
   }
   const relief=new T.BufferGeometry();
   relief.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+  groundColors=Float32Array.from(colors);
   relief.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  relief.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   relief.setIndex(indices);relief.computeVertexNormals();
+  const normals=relief.attributes.normal, sunDir=new T.Vector3(-.34,.88,.32).normalize();
+  shadeColors=new Float32Array(colors.length);
+  for(let i=0;i<normals.count;i++){
+   const shade=.75+.24*Math.max(0,normals.getX(i)*sunDir.x+normals.getY(i)*sunDir.y+normals.getZ(i)*sunDir.z);
+   shadeColors.fill(shade,i*3,i*3+3);
+  }
   ground=new T.Mesh(relief,new T.MeshLambertMaterial({vertexColors:true}));
   content.add(ground);
 
@@ -157,9 +169,18 @@ export function makeScene(stage,onPick){
   mesh.setAttribute('color',new T.BufferAttribute(rgb,3).setUsage(T.DynamicDrawUsage));
   mesh.setIndex(new T.BufferAttribute(edges,1).setUsage(T.DynamicDrawUsage));
   mesh.setDrawRange(0,0);
-  flow=new T.Mesh(mesh,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false}));
+  const mud=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false});
+  const phase={value:0};
+  mud.onBeforeCompile=shader=>{
+   shader.uniforms.mudPhase=phase;shader.uniforms.mudScale={value:span};
+   shader.vertexShader='varying vec2 vSediment; uniform float mudScale;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\nvSediment=position.xz*mudScale;');
+   shader.fragmentShader='varying vec2 vSediment; uniform float mudPhase;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+    '#include <color_fragment>\nvec2 p=vSediment*0.045;\nfloat a=sin(p.x*1.3+p.y*.73+sin(p.y*.68+mudPhase));\nfloat b=sin(p.y*2.4-p.x*.81+sin(p.x*2.9));\ndiffuseColor.rgb*=1.0+0.12*a+0.07*b;');
+  };
+  flow=new T.Mesh(mesh,mud);
   flow.frustumCulled=false;flow.renderOrder=1;content.add(flow);
-  flow.userData={count,positions,rgb,edges,heights,lookup,sides,
+  flow.userData={count,positions,rgb,edges,heights,lookup,sides,phase,
    sum:new Float32Array(vertexKeys.size),totals:new Uint8Array(vertexKeys.size),bank:new Uint8Array(vertexKeys.size)};
  }
  function renderFlow(values,f,opacity){
@@ -194,6 +215,16 @@ export function makeScene(stage,onPick){
   flow.geometry.attributes.color.needsUpdate=true;
   flow.geometry.index.needsUpdate=true;
   flow.material.opacity=opacity;
+  flow.userData.phase.value=f*.38;
+ }
+ function setImagery(value){
+  groundTexture?.dispose();
+  groundTexture=value?.texture??null;imageCredit=value?.credits??'';
+  if(!ground)return;
+  ground.material.dispose();
+  ground.material=groundTexture?new T.MeshBasicMaterial({vertexColors:true,map:groundTexture}):new T.MeshLambertMaterial({vertexColors:true});
+  ground.geometry.attributes.color.array.set(groundTexture?shadeColors:groundColors);
+  ground.geometry.attributes.color.needsUpdate=true;
  }
  function path(ring){
   return ring.map(([x,y])=>{const [a,b]=meters(x,y);return new T.Vector2(a,-b);});
@@ -217,6 +248,7 @@ export function makeScene(stage,onPick){
   return result;
  }
  function setBuildings(rows,limit,preferred){
+  paint.value=1;
   drop(blocks);drop(selected);drop(intersection);
   blocks=selected=intersection=null;shapeBySlot=new Map();
   const parts=[],slotIDs=[];
@@ -232,9 +264,29 @@ export function makeScene(stage,onPick){
    shapeBySlot.set(row.slot,row);
    for(const geometry of pieces){
     const n=geometry.getAttribute('position').count;
-    const rgb=new Float32Array(n*3);
+    const rgb=new Float32Array(n*3),roofUV=new Float32Array(n*2),finish=new Float32Array(n*4);
+    const norm=geometry.getAttribute('normal'),pos=geometry.getAttribute('position');
+    const roofColor=row.roof?new T.Color().setRGB(row.roof[0]/255,row.roof[1]/255,row.roof[2]/255,T.SRGBColorSpace):buildingColor;
+    const floors=Number.isFinite(row.floorCount)&&row.floorCount>0?row.floorCount:0;
+    const floorHeight=floors?row.height/floors:3;
+    const localBase=sample(row.lon,row.lat);
+    let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+    for(const polygon of row.polygons)for(const [x,y] of polygon[0]){
+     const [a,b]=meters(x,y);
+     minX=Math.min(minX,a);maxX=Math.max(maxX,a);minZ=Math.min(minZ,b);maxZ=Math.max(maxZ,b);
+    }
     geometry.deleteAttribute('uv');
-    for(let i=0;i<n;i++){rgb.set([buildingColor.r,buildingColor.g,buildingColor.b],i*3);slotIDs.push(row.slot);}
+    for(let i=0;i<n;i++){
+     const top=norm.getY(i)>.6, x=pos.getX(i),z=pos.getZ(i);
+     const c=top?roofColor:buildingColor;
+     rgb.set([c.r,c.g,c.b],i*3);slotIDs.push(row.slot);
+     roofUV[i*2]=(x-minX)/Math.max(.000001,maxX-minX);
+     roofUV[i*2+1]=(z-minZ)/Math.max(.000001,maxZ-minZ);
+     finish.set([(x*Math.abs(norm.getZ(i))+z*Math.abs(norm.getX(i)))*reference.span/2.7,
+      (pos.getY(i)-localBase)*reference.span/floorHeight,top?1:0,floors?1:0],i*4);
+    }
+    geometry.setAttribute('roofUV',new T.BufferAttribute(roofUV,2));
+    geometry.setAttribute('finish',new T.BufferAttribute(finish,4));
     geometry.setAttribute('color',new T.BufferAttribute(rgb,3));parts.push(geometry);
    }
   }
@@ -242,17 +294,58 @@ export function makeScene(stage,onPick){
    const geo=mergeGeometries(parts);
    parts.forEach(g=>g.dispose());
    slots=Uint32Array.from(slotIDs);
+   geo.setAttribute('baseColor',geo.attributes.color.clone());
    blocks=new T.Mesh(geo,new T.MeshLambertMaterial({vertexColors:true}));
    content.add(blocks);
+   setRoofAtlas(roofData);
+
   }
+ }
+ function setRoofAtlas(atlas){
+  roofData=atlas;
+  if(!blocks)return;
+  const g=blocks.geometry, original=g.getAttribute('roofUV'), raw=new Float32Array(slots.length*2), enabled=new Float32Array(slots.length);
+  let slot=-1,region;
+  if(atlas)for(let i=0;i<slots.length;i++){
+   if(slots[i]!==slot){slot=slots[i];region=atlas.index(slot);}
+   if(!region)continue;
+   raw[i*2]=(region[0]+original.getX(i)*(region[2]-1)+.5)/atlas.width;
+   raw[i*2+1]=(region[1]+original.getY(i)*(region[2]-1)+.5)/atlas.height;
+   enabled[i]=1;
+  }
+  g.setAttribute('aerialUV',new T.BufferAttribute(raw,2));
+  g.setAttribute('aerialValid',new T.BufferAttribute(enabled,1));
+  const material=blocks.material;
+  material.customProgramCacheKey=()=>atlas?'facade-atlas':'facade-color';
+  material.onBeforeCompile=shader=>{
+   shader.uniforms.paint=paint;
+   if(atlas)shader.uniforms.roofPhoto={value:atlas.texture};
+   shader.vertexShader='attribute vec4 finish; attribute vec2 aerialUV; attribute float aerialValid; varying vec4 vFinish; varying vec3 vAerial;\n'+
+    shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFinish=finish;vAerial=vec3(aerialUV,aerialValid);');
+   shader.fragmentShader='uniform float paint; varying vec4 vFinish; varying vec3 vAerial;\n'+(atlas?'uniform sampler2D roofPhoto;\n':'')+
+    shader.fragmentShader.replace('#include <color_fragment>',[
+     '#include <color_fragment>',
+     'if(paint>.5){',
+     atlas?'if(vFinish.z>.5&&vAerial.z>.5){diffuseColor.rgb=texture2D(roofPhoto,vAerial.xy).rgb;}':'',
+     'if(vFinish.z<.5&&vFinish.w>.5){',
+     'vec2 windowUv=fract(vFinish.xy);',
+     'float pane=smoothstep(.15,.19,windowUv.x)*(1.0-smoothstep(.78,.82,windowUv.x))*smoothstep(.28,.34,windowUv.y)*(1.0-smoothstep(.73,.78,windowUv.y));',
+     'float distant=smoothstep(.12,.45,length(fwidth(vFinish.xy)));',
+     'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.11,.12),pane*(1.0-distant)*.8);',
+     '}', '}'
+    ].join('\n'));
+  };
+  material.needsUpdate=true;
  }
  function tint(categories,colors){
   if(!blocks)return;
   const palette=colors?.map(c=>new T.Color(c));
-  const rgb=blocks.geometry.attributes.color;
+  const {color:rgb,baseColor}=blocks.geometry.attributes;
+  paint.value=categories?0:1;
   for(let i=0;i<slots.length;i++){
-   const c=palette?.[categories?.[slots[i]]]||buildingColor;
-   rgb.setXYZ(i,c.r,c.g,c.b);
+   const c=palette?.[categories?.[slots[i]]];
+   if(c)rgb.setXYZ(i,c.r,c.g,c.b);
+   else rgb.setXYZ(i,baseColor.getX(i),baseColor.getY(i),baseColor.getZ(i));
   }
   rgb.needsUpdate=true;
  }
@@ -320,7 +413,7 @@ export function makeScene(stage,onPick){
    lines.add(sprite);
   }
  }
- return {renderer,scene,camera,anchor,reset,setMode,representation,setQuality,setGrid,renderFlow,setBuildings,tint,select,pick,references,
+ return {renderer,scene,camera,anchor,reset,setMode,representation,setQuality,setGrid,renderFlow,setBuildings,setImagery,setRoofAtlas,tint,select,pick,references,
   frame(fn){spatial=fn;},markerCamera(value){markers=value;},
   showBuildings(value){if(blocks)blocks.visible=value;if(selected)selected.visible=value;if(intersection)intersection.visible=value;},
   showReferences(value){if(lines)lines.visible=value;},
@@ -328,12 +421,18 @@ export function makeScene(stage,onPick){
   capture(){
    renderer.render(scene,view());
    const video=stage.querySelector('video');
-   if(!video)return canvas.toDataURL('image/png');
+   if(!video&&!imageCredit)return canvas.toDataURL('image/png');
    const image=document.createElement('canvas');
    image.width=canvas.width;image.height=canvas.height;
    const context=image.getContext('2d');
-   context.drawImage(video,0,0,image.width,image.height);
+   if(video)context.drawImage(video,0,0,image.width,image.height);
    context.drawImage(canvas,0,0);
+   if(imageCredit){
+    context.font='12px system-ui';
+    const width=context.measureText(imageCredit).width+14;
+    context.fillStyle='#fff';context.fillRect(image.width-width,image.height-22,width,22);
+    context.fillStyle='#263a35';context.fillText(imageCredit,image.width-width+7,image.height-7);
+   }
    return image.toDataURL('image/png');
   }
  };

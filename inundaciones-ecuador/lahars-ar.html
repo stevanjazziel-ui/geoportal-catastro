@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lahares de Sangolquí · Realidad aumentada</title>
-<link rel="stylesheet" href="lahars-ar.css?v=20261130-marcador">
+<link rel="stylesheet" href="lahars-ar.css?v=20261130-texturas">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head><body>
 <header><a id="back" href="lahars.html?vista=conjunta">← Volver al simulador</a><strong>Sangolquí</strong><button id="share">Compartir</button></header>
@@ -9,7 +9,7 @@
  <section id="stage" aria-label="Maqueta territorial">
   <div id="status" role="status">Preparando la maqueta 3D…</div>
   <div id="arMode"><button id="startXR" hidden>Colocar sobre una mesa</button><button id="startMarker" type="button">Usar marcador</button><a id="printMarker" href="ar-marcador.pdf" download>Imprimir marcador</a><button id="exitAR" hidden>Volver a 3D</button><button id="reposition" hidden>Reubicar</button></div>
-  <button id="reset" class="map-button">Centrar</button>
+  <button id="reset" class="map-button">Centrar</button><a id="imageCredit" href="lahars-ar-metodo.html#imagenes" hidden></a>
  </section>
  <section id="controls" aria-label="Controles del escenario">
   <div class="choices">
@@ -28,7 +28,7 @@
     <label id="scaleRow" hidden>Tamaño<input id="scale" type="range" min="0.15" max="1.2" step="0.01" value="0.45"></label>
     <label id="rotateRow" hidden>Giro<input id="rotation" type="range" min="-180" max="180" value="0"></label>
    </div>
-   <div class="choices"><label class="check"><input id="buildings" type="checkbox"> Edificios</label><label class="check"><input id="labels" type="checkbox" checked> Etiquetas</label><label class="check"><input id="theme" type="checkbox"> Colores de exposición</label><button id="capture">Capturar imagen</button></div>
+   <div class="choices"><label class="check"><input id="buildings" type="checkbox"> Edificios</label><label class="check"><input id="aerial" type="checkbox" checked> Imagen aérea</label><label class="check"><input id="labels" type="checkbox" checked> Etiquetas</label><label class="check"><input id="theme" type="checkbox"> Colores de exposición</label><button id="capture">Capturar imagen</button></div>
    <div id="themeLegend" class="legend" hidden aria-label="Exposición geométrica">
     <span><i style="background:#377b4a"></i>0 %</span><span><i style="background:#e3bc44"></i>0–25 %</span>
     <span><i style="background:#e89138"></i>25–50 %</span><span><i style="background:#ca5d28"></i>50–75 %</span>
@@ -41,4 +41,4 @@
  </section>
 </main>
 <dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
-<script type="module" src="lahars-ar.js?v=20261130-marcador"></script></body></html>
+<script type="module" src="lahars-ar.js?v=20261130-texturas"></script></body></html>

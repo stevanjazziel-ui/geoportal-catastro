@@ -1,4 +1,5 @@
-import {makeScene} from './lahars-ar-scene.js';
+import {makeScene} from './lahars-ar-scene.js?v=texturas1';
+import {photo,roofAtlas} from './lahars-ar-imagery.js';
 import {useXR,useMarker} from './lahars-ar-tracking.js';
 import {showPortalQR} from './lahars-ar-share.js';
 
@@ -14,7 +15,7 @@ const qualityPresets={low:[.85,4,600],medium:[1.2,2,2500],high:[1.65,1,7600]};
 const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
 let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
 let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
-let analysisSequence=Promise.resolve();
+let analysisSequence=Promise.resolve(),photoRequest,roofRequest;
 const trace={};
 const initial=performance.now();
 function endpoint(){
@@ -53,7 +54,7 @@ function rpc(file){
   worker.postMessage({id,type,args});
  });
 }
-const load=rpc('lahars-ar-data.js');
+const load=rpc('lahars-ar-data.js?v=texturas1');
 const timeline=fetch('data/lahar-study-times/timeline.json').then(r=>r.ok?r.json():null).catch(()=>null);
 let lidarReferences;
 function bridges(){
@@ -61,6 +62,26 @@ function bridges(){
  lidarReferences??=fetch('data/sangolqui-lahars/referencia-lidar/capas.json').then(r=>r.ok?r.json():null)
   .then(data=>data?.bridges??[]).catch(()=>[]);
  return lidarReferences;
+}
+async function updatePhoto(){
+ photoRequest?.abort();
+ $('imageCredit').hidden=true;
+ if(!data||!view)return;
+ if(!$('aerial').checked){view.setImagery(null);return;}
+ const request=new AbortController();
+ photoRequest=request;
+ const pixels={low:640,medium:1024,high:1536}[currentQuality()];
+ const result=await photo(data.terrain.bbox,$('sector').value,pixels,request.signal).catch(()=>null);
+ if(request.signal.aborted){result?.texture.dispose();return;}
+ if(!result)return;
+ view.setImagery(result);
+ $('imageCredit').textContent=result.credits;$('imageCredit').hidden=false;
+}
+$('aerial').onchange=()=>void updatePhoto();
+function loadRoofs(token){
+ if($('sector').value==='valle'||currentQuality()==='low'||navigator.connection?.saveData){view.setRoofAtlas(null);return;}
+ roofRequest??=load('roofs',{}).then(({result})=>roofAtlas(result)).catch(()=>{roofRequest=null;return null;});
+ roofRequest.then(atlas=>{if(token===generation&&atlas)view.setRoofAtlas(atlas);});
 }
 function currentQuality(){
  const q=$('quality').value;
@@ -165,6 +186,7 @@ async function build(force=false){
   const {result,ms}=await shapeLoad;
   if(token!==generation||!$('buildings').checked)return;
   view.setBuildings(result,qualityPresets[currentQuality()][2],parameters.get('edificio'));
+  loadRoofs(token);
   trace.buildingsMs=ms;
   trace.buildings=view.stats().buildings;
   updateExposure();
@@ -248,6 +270,7 @@ async function reload(){
  $('back').href=endpoint();
  $('closeCard').click();
  revision++;shapeLoad=exposureConfig=null;
+ photoRequest?.abort();$('imageCredit').hidden=true;
  data=null;
  status('Cargando el terreno y los resultados…');
  try{
@@ -261,6 +284,7 @@ async function reload(){
   const [pixels,stride]=qualityPresets[currentQuality()];
   view.setQuality(pixels,$('quality').value==='auto');
   view.setGrid(data.terrain,data.coords,stride);
+  void updatePhoto();
   const streams=$('scenario').value==='both'?['Pita','Santa Clara']:[$('scenario').value==='pita'?'Pita':'Santa Clara'];
   Promise.all([timeline,bridges()]).then(([ref,crossings])=>{if(token===generation&&ref){view.references(ref,streams,crossings);view.showReferences($('labels').checked);}});
   $('play').disabled=false;
