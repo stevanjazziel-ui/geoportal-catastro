@@ -10,7 +10,6 @@ for(const id of ['scenario','sector'])if(valid(id))$(id).value=parameters.get(id
 $('maximum').checked=parameters.get('all')==='1';
 $('buildings').checked=$('sector').value!=='valle';
 const stage=$('stage'), status=text=>{$('status').textContent=text;};
-const hasMarker=Boolean(navigator.mediaDevices?.getUserMedia);
 const qualityPresets={low:[.85,4,600],medium:[1.2,2,2500],high:[1.65,1,7600]};
 const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
 let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
@@ -99,7 +98,7 @@ function position(){
 }
 function modeUI(){
  $('startXR').hidden=mode!=='3d'||!trackingStarted||!hasXR;
- $('startMarker').hidden=mode!=='3d'||!trackingStarted||!hasMarker;
+ $('startMarker').hidden=$('printMarker').hidden=mode!=='3d';
  $('exitAR').hidden=mode==='3d';
  $('reposition').hidden=mode!=='xr';
  $('scaleRow').hidden=$('rotateRow').hidden=mode==='3d';
@@ -112,7 +111,19 @@ function returned(){
  active=null;mode='3d';document.body.classList.remove('xr');modeUI();status('Vista 3D interactiva');
 }
 async function startMode(requested){
- if(!view||!data||active)return;
+ if(active)return;
+ if(requested==='marker'&&!navigator.mediaDevices?.getUserMedia){
+  status('El navegador no dio acceso a la cámara. Abre este enlace directamente en Chrome o Safari y permite el acceso.');
+  return;
+ }
+ if(!view){
+  status('La vista 3D no pudo iniciarse. Abre el enlace en un navegador con WebGL.');
+  return;
+ }
+ if(!data){
+  status('La maqueta todavía se está cargando. Cuando aparezca el terreno, pulsa «Usar marcador» de nuevo.');
+  return;
+ }
  $('startXR').disabled=$('startMarker').disabled=true;
  try{
   const events={status,finished:returned};
@@ -120,7 +131,9 @@ async function startMode(requested){
   mode=requested;
   document.body.classList.toggle('xr',mode==='xr');
   modeUI();position();
- }catch(error){returned();status(error.name==='NotAllowedError'?'Se bloqueó la cámara o el permiso de realidad aumentada. Puedes seguir en 3D.':'No se pudo iniciar el seguimiento. Puedes probar otro modo o seguir en 3D.');}
+ }catch(error){returned();status(error.name==='NotAllowedError'?'La cámara está bloqueada. Permite su uso en los ajustes de este sitio y vuelve a pulsar «Usar marcador».':
+   error.name==='NotFoundError'?'No se encontró una cámara en este dispositivo. Puedes explorar la maqueta en 3D.':
+   'No se pudo iniciar el seguimiento. Puedes probar otro modo o seguir en 3D.');}
  finally{$('startXR').disabled=$('startMarker').disabled=false;}
 }
 $('startXR').onclick=()=>startMode('xr');

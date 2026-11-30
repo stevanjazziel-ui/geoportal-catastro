@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lahares de Sangolquí · Realidad aumentada</title>
-<link rel="stylesheet" href="lahars-ar.css">
+<link rel="stylesheet" href="lahars-ar.css?v=20261130-marcador">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head><body>
 <header><a id="back" href="lahars.html?vista=conjunta">← Volver al simulador</a><strong>Sangolquí</strong><button id="share">Compartir</button></header>
 <main id="overlay">
  <section id="stage" aria-label="Maqueta territorial">
   <div id="status" role="status">Preparando la maqueta 3D…</div>
-  <div id="arMode"><button id="startXR" hidden>Colocar sobre una mesa</button><button id="startMarker" hidden>Usar marcador</button><button id="exitAR" hidden>Volver a 3D</button><button id="reposition" hidden>Reubicar</button></div>
+  <div id="arMode"><button id="startXR" hidden>Colocar sobre una mesa</button><button id="startMarker" type="button">Usar marcador</button><a id="printMarker" href="ar-marcador.pdf" download>Imprimir marcador</a><button id="exitAR" hidden>Volver a 3D</button><button id="reposition" hidden>Reubicar</button></div>
   <button id="reset" class="map-button">Centrar</button>
  </section>
  <section id="controls" aria-label="Controles del escenario">
@@ -41,4 +41,4 @@
  </section>
 </main>
 <dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
-<script type="module" src="lahars-ar.js"></script></body></html>
+<script type="module" src="lahars-ar.js?v=20261130-marcador"></script></body></html>
