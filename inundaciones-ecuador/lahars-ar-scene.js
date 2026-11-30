@@ -7,15 +7,17 @@ const buildingColor=new T.Color(0xd3c7ab);
 const selection=new T.MeshBasicMaterial({color:0x50d2cd,wireframe:true,depthTest:false});
 const exposed=new T.MeshBasicMaterial({color:0xe7343e,transparent:true,opacity:.8,side:T.DoubleSide,depthWrite:false});
 
-export function makeScene(stage,onPick){
+export function makeScene(stage,onPick,onNavigate){
  const renderer=new T.WebGLRenderer({alpha:true,antialias:true});
  renderer.xr.enabled=true;
  renderer.xr.setReferenceSpaceType('local');
  stage.append(renderer.domElement);
  const scene=new T.Scene();
- const camera=new T.PerspectiveCamera(42,1,.001,350);
+ const camera=new T.PerspectiveCamera(42,1,.00003,10);
  const orbit=new OrbitControls(camera,renderer.domElement);
  orbit.enableDamping=true;
+ orbit.zoomToCursor=true;
+ orbit.minDistance=.00012;
  orbit.maxPolarAngle=Math.PI*.48;
  const anchor=new T.Group(), model=new T.Group(), content=new T.Group();
  anchor.add(model);model.add(content);scene.add(anchor,new T.HemisphereLight(0xfff8e7,0x665e51,2.05));
@@ -23,7 +25,7 @@ export function makeScene(stage,onPick){
  sun.position.set(-3,8,5);scene.add(sun);
  const ray=new T.Raycaster(), pointer=new T.Vector2();
  let reference,ground,flow,blocks,selected,intersection,lines;
- let groundTexture,groundColors,shadeColors,roofData,municipalImage,imageCredit='';
+ let groundTexture,groundColors,shadeColors,roofData,imageCredit='';
  let renderScale=1.3,angle=0,quality=1,adaptive=false,markers,spatial=null,rootMode='3d';
  let shapeBySlot=new Map(),slots;
  const paint={value:1};
@@ -40,7 +42,7 @@ export function makeScene(stage,onPick){
  function drop(node){
   if(!node)return;
   node.removeFromParent();
-  if(node===ground){groundTexture?.dispose();groundTexture=null;municipalImage=null;imageCredit='';}
+  if(node===ground){groundTexture?.dispose();groundTexture=null;imageCredit='';}
   node.traverse(object=>{
    object.geometry?.dispose();
    object.material?.map?.dispose();
@@ -52,19 +54,63 @@ export function makeScene(stage,onPick){
   camera.position.set(1.45,1.65,2);
   orbit.target.set(0,0,0);
   orbit.update();
+  onNavigate(null);
  }
  reset();
+ orbit.addEventListener('end',()=>{
+  if(reference&&rootMode==='3d'){
+   const target=model.worldToLocal(orbit.target.clone());
+   onNavigate(orbit.getDistance()<.22?coordinatesAt(target):null);
+  }
+ });
  function setQuality(value,automatic){quality=value;adaptive=automatic;resize();}
- function representation(scale,rotation){
+ const gestureRay=new T.Raycaster(),gestureCoords=new T.Vector2(),inverseAnchor=new T.Matrix4();
+ function screenRay(x,y){
+  const rect=(rootMode==='xr'?stage.parentElement:stage).getBoundingClientRect();
+  gestureCoords.set((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2);
+  const current=rootMode==='xr'&&renderer.xr.isPresenting?renderer.xr.getCamera().cameras[0]:view();
+  if(!current)return null;
+  gestureRay.setFromCamera(gestureCoords,current);
+  return gestureRay.ray;
+ }
+ function gesturePoint(x,y){
+  if(!ground||!anchor.visible||!screenRay(x,y))return null;
+  ground.updateWorldMatrix(true,false);
+  const at=gestureRay.intersectObject(ground,false)[0]?.point;
+  if(!at)return null;
+  return {local:model.worldToLocal(at.clone()),height:anchor.worldToLocal(at.clone()).y};
+ }
+ function coordinatesAt(point){
+  const {lon0,lat0,kx,kz,span}=reference;
+  return [lon0+point.x*span/kx,lat0-point.z*span/kz];
+ }
+ function resetTransform(){model.position.set(0,0,0);}
+ function navigationFocus(focus){
+  return model.scale.x>=3?coordinatesAt(focus.local):null;
+ }
+ function representation(scale,rotation,focus,midpoint){
   model.scale.setScalar(rootMode==='3d'?renderScale:scale);
   model.rotation.y=rotation;
   angle=rotation;
+  if(!focus||!midpoint)return;
+  const source=screenRay(midpoint.x,midpoint.y);
+  if(!source)return;
+  anchor.updateWorldMatrix(true,false);
+  const local=source.clone().applyMatrix4(inverseAnchor.copy(anchor.matrixWorld).invert());
+  const rayHit=local.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-focus.height),new T.Vector3());
+  if(!rayHit)return;
+  const target=focus.local.clone().multiplyScalar(scale).applyQuaternion(model.quaternion);
+  model.position.copy(rayHit).sub(target);
  }
  representation(.45,0);
  function setMode(mode){
   rootMode=mode;
   orbit.enabled=mode==='3d';
   scene.background=mode==='3d'?new T.Color(0xe6ebe6):null;
+  model.position.set(0,0,0);
+  camera.near=mode==='3d'?.00003:.002;
+  camera.far=mode==='3d'?10:350;
+  camera.updateProjectionMatrix();
   anchor.visible=mode==='3d';
   anchor.matrixAutoUpdate=mode==='3d';
   anchor.position.set(0,0,0);anchor.quaternion.identity();anchor.updateMatrix();
@@ -257,7 +303,7 @@ export function makeScene(stage,onPick){
  }
  function setImagery(value){
   groundTexture?.dispose();
-  groundTexture=value?.texture??null;municipalImage=value?.municipalImage??null;imageCredit=value?.credits??'';
+  groundTexture=value?.texture??null;imageCredit=value?.credits??'';
   if(!ground)return;
   ground.material.dispose();
   ground.material=groundTexture?new T.MeshBasicMaterial({vertexColors:true,map:groundTexture}):new T.MeshLambertMaterial({vertexColors:true});
@@ -285,7 +331,7 @@ export function makeScene(stage,onPick){
   }
   return result;
  }
- function setBuildings(rows,limit,preferred){
+ function setBuildings(rows,limit,preferred,focus){
   paint.value=1;
   drop(blocks);drop(selected);drop(intersection);
   blocks=selected=intersection=null;shapeBySlot=new Map();
@@ -295,7 +341,10 @@ export function makeScene(stage,onPick){
    const ring=row.polygons[0][0];
    return Math.abs(ring.reduce((a,[x,y],i)=>a+(x-row.lon)*(ring[(i+1)%ring.length][1]-row.lat)-(y-row.lat)*(ring[(i+1)%ring.length][0]-row.lon),0));
   }
-  const visible=rows.map(row=>({row,area:footprintArea(row)})).sort((a,b)=>Number(b.row.id===preferred)-Number(a.row.id===preferred)||b.area-a.area).slice(0,limit);
+  const visible=rows.map(row=>({
+   row,area:footprintArea(row),
+   distance:focus?(row.lon-focus[0])**2+(row.lat-focus[1])**2:0
+  })).sort((a,b)=>Number(b.row.id===preferred)-Number(a.row.id===preferred)||a.distance-b.distance||b.area-a.area).slice(0,limit);
   for(const {row} of visible){
    const pieces=meshFor(row);
    if(!pieces.length)continue;
@@ -454,11 +503,12 @@ export function makeScene(stage,onPick){
  return {renderer,scene,camera,anchor,reset,setMode,representation,setQuality,setGrid,renderFlow,setBuildings,setImagery,setRoofAtlas,tint,select,pick,references,
   frame(fn){spatial=fn;},markerCamera(value){markers=value;},
   showBuildings(value){if(blocks)blocks.visible=value;if(selected)selected.visible=value;if(intersection)intersection.visible=value;},
+  gesturePoint,navigationFocus,resetTransform,
   showReferences(value){if(lines)lines.visible=value;},
   stats(){return {triangles:renderer.info.render.triangles,span:reference?.span,buildings:shapeBySlot.size};},
   quickLookSnapshot(){
    const buildings=blocks?.visible?{geometry:blocks.geometry,slots,atlas:roofData?.texture.image}:null;
-   return {terrain:ground.geometry,flow,reference,orthophoto:municipalImage,buildings};
+   return {terrain:ground.geometry,flow,reference,buildings};
   },
   capture(){
    renderer.render(scene,view());

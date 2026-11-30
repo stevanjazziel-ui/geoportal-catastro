@@ -1,5 +1,5 @@
-import {makeScene} from './lahars-ar-scene.js?v=valle1';
-import {photo,roofAtlas} from './lahars-ar-imagery.js?v=valle1';
+import {makeScene} from './lahars-ar-scene.js?v=zoom2';
+import {photo,roofAtlas} from './lahars-ar-imagery.js?v=zoom2';
 import {useXR,useMarker} from './lahars-ar-tracking.js?v=mesa1';
 import {showPortalQR} from './lahars-ar-share.js';
 
@@ -14,7 +14,7 @@ const qualityPresets={low:[.85,4,1400],medium:[1.2,2,3600],high:[1.65,1,7600]};
 const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
 let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
 let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
-let analysisSequence=Promise.resolve(),photoRequest,photoTask,roofRequest,buildingTask;
+let analysisSequence=Promise.resolve(),photoRequest,photoTask,roofRequest,buildingTask,buildingFocus=null,detailTimer;
 const trace={};
 let appleURL,appleTask=0;
 const appleCompatible=$('openApple').relList?.supports?.('ar')||
@@ -74,7 +74,7 @@ async function updatePhoto(){
  const request=new AbortController();
  photoRequest=request;
  const pixels={low:640,medium:1024,high:1536}[currentQuality()];
- const result=await photo(data.terrain.bbox,$('sector').value,pixels,request.signal).catch(()=>null);
+ const result=await photo(data.terrain.bbox,pixels,request.signal).catch(()=>null);
  if(request.signal.aborted){result?.texture.dispose();return;}
  if(!result)return;
  view.setImagery(result);
@@ -128,13 +128,14 @@ function zoomGesture(){
 function fingerSpan(){
  const [a,b]=zoomPoints.values();
  const dx=b.x-a.x,dy=b.y-a.y;
- return {distance:Math.max(1,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx)};
+ return {distance:Math.max(1,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
 }
 stage.addEventListener('pointerdown',event=>{
  if(mode==='3d'||event.pointerType!=='touch'||event.target.closest('a,button,input')||zoomPoints.size>=2)return;
  zoomPoints.set(event.pointerId,{x:event.clientX,y:event.clientY});
  if(zoomPoints.size===2){
-  pinch={...fingerSpan(),scale:Number($('scale').value),rotation:Number($('rotation').value)};
+  const span=fingerSpan();
+  pinch={...span,focus:view.gesturePoint(span.x,span.y),scale:Number($('scale').value),rotation:Number($('rotation').value)};
   for(const id of zoomPoints.keys())stage.setPointerCapture(id);
  }
 });
@@ -147,17 +148,20 @@ stage.addEventListener('pointermove',event=>{
  input.value=Math.min(Number(input.max),Math.max(Number(input.min),size));
  const turn=(span.angle-pinch.angle)*180/Math.PI;
  $('rotation').value=((pinch.rotation-turn+540)%360)-180;
- position();
+ position(pinch.focus,span);
 });
 function releaseZoom(event){
  if(!zoomPoints.delete(event.pointerId))return;
- if(pinch)suppressUntil=performance.now()+300;
+ if(pinch){
+  suppressUntil=performance.now()+300;
+  if(pinch.focus)queueBuildingDetail(view.navigationFocus(pinch.focus));
+ }
  pinch=null;
 }
 for(const type of ['pointerup','pointercancel'])stage.addEventListener(type,releaseZoom);
 stage.addEventListener('lostpointercapture',event=>{if(event.target===stage)releaseZoom(event);});
-function position(){
- view.representation(Number($('scale').value),Number($('rotation').value)*Math.PI/180);
+function position(focus,midpoint){
+ view.representation(Number($('scale').value),Number($('rotation').value)*Math.PI/180,focus,midpoint);
 }
 function clearApple(){
  appleTask++;
@@ -175,7 +179,7 @@ async function prepareApple(){
  button.disabled=true;
  status('Preparando para el iPhone la vista del minuto mostrado…');
  try{
-  const [{buildQuickLook}]=await Promise.all([import('./lahars-ar-quicklook.js?v=valle1'),buildingTask,photoTask]);
+  const [{buildQuickLook}]=await Promise.all([import('./lahars-ar-quicklook.js?v=zoom2'),buildingTask,photoTask]);
   if(token!==appleTask)return;
   const blob=await buildQuickLook(view.quickLookSnapshot());
   if(token!==appleTask)return;
@@ -196,7 +200,7 @@ function modeUI(){
  $('exitAR').hidden=mode==='3d';
  $('reposition').hidden=mode!=='xr';
  $('scaleRow').hidden=$('rotateRow').hidden=mode==='3d';
- $('reset').hidden=mode!=='3d';
+ $('reset').textContent=mode==='3d'?'Centrar':'Restablecer';
  $('capture').disabled=mode==='xr';
 }
 let hasXR=false;
@@ -252,8 +256,13 @@ $('prepareApple').onclick=prepareApple;
 $('startMarker').onclick=()=>startMode('marker');
 $('exitAR').onclick=()=>active?.end();
 $('reposition').onclick=()=>active?.relocate?.();
-$('reset').onclick=()=>view?.reset();
-$('scale').oninput=$('rotation').oninput=position;
+$('reset').onclick=()=>{
+ if(!view)return;
+ if(mode==='3d'){view.reset();return;}
+ $('scale').value=.45;$('rotation').value=0;
+ view.resetTransform();position();queueBuildingDetail(null);
+};
+$('scale').oninput=$('rotation').oninput=()=>position();
 $('play').onclick=play;
 $('restart').onclick=()=>{stop();frame=0;$('maximum').checked=false;renderFrame();};
 $('speed').onchange=()=>{if(playback){stop();play();}};
@@ -265,6 +274,17 @@ $('capture').onclick=()=>{
  if(!view)return;
  const a=document.createElement('a');a.href=view.capture();a.download='lahares-sangolqui-3d.png';a.click();
 };
+function queueBuildingDetail(focus){
+ if(!view||!data||!$('buildings').checked)return;
+ clearTimeout(detailTimer);
+ if((!focus&&!buildingFocus)||(focus&&buildingFocus&&Math.hypot(focus[0]-buildingFocus[0],focus[1]-buildingFocus[1])<.0012))return;
+ const token=generation;
+ detailTimer=setTimeout(()=>{
+  if(token!==generation)return;
+  buildingFocus=focus;
+  buildingTask=build();
+ },180);
+}
 async function build(force=false){
  if(!data||!$('buildings').checked){
   view?.showBuildings(false);
@@ -276,7 +296,7 @@ async function build(force=false){
   if(force||!shapeLoad)shapeLoad=load('inventory',{bounds:data.terrain.bbox});
   const {result,ms}=await shapeLoad;
   if(token!==generation||!$('buildings').checked)return;
-  view.setBuildings(result,qualityPresets[currentQuality()][2],parameters.get('edificio'));
+  view.setBuildings(result,qualityPresets[currentQuality()][2],parameters.get('edificio'),buildingFocus);
   const roofs=loadRoofs(token);
   trace.buildingsMs=ms;
   trace.buildings=view.stats().buildings;
@@ -362,6 +382,7 @@ async function reload(){
  $('back').href=endpoint();
  $('closeCard').click();
  revision++;shapeLoad=exposureConfig=null;
+ clearTimeout(detailTimer);buildingFocus=null;
  photoRequest?.abort();$('imageCredit').hidden=true;clearApple();
  data=null;
  status('Cargando el terreno y los resultados…');
@@ -391,6 +412,6 @@ $('scenario').onchange=reload;
 $('sector').onchange=reload;
 $('quality').onchange=reload;
 try{
- view=makeScene(stage,showBuilding);
+ view=makeScene(stage,showBuilding,queueBuildingDetail);
  void reload();
 }catch(error){status('Este navegador no pudo iniciar WebGL. Abre el simulador principal.');}

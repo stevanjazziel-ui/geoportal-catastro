@@ -11,7 +11,7 @@ function classify(rgb,at){
  }
  return best;
 }
-function groundMap(reference,orthophoto){
+function groundMap(reference){
  const {z,side}=reference;
  const textureCanvas=document.createElement('canvas');
  textureCanvas.width=textureCanvas.height=768;
@@ -28,7 +28,6 @@ function groundMap(reference,orthophoto){
  }
  ctx.putImageData(raster,0,0);
  context.drawImage(shade,0,0,768,768);
- if(orthophoto)context.drawImage(orthophoto,0,0,768,768);
  return {textureCanvas,context};
 }
 function addFlow(group,flow,ground,context){
@@ -120,9 +119,9 @@ function addBuildings(group,{geometry,slots,atlas}){
  }
  return maps;
 }
-export async function buildQuickLook({terrain,flow,reference,orthophoto,buildings}){
+export async function buildQuickLook({terrain,flow,reference,buildings}){
  const group=new T.Group(),surface=terrain.clone();
- const {textureCanvas,context}=groundMap(reference,orthophoto);
+ const {textureCanvas,context}=groundMap(reference);
  const texture=new T.CanvasTexture(textureCanvas);
  texture.colorSpace=T.SRGBColorSpace;
  const ground=new T.Mesh(surface,material(0xffffff));

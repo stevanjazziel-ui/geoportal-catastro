@@ -1,16 +1,11 @@
 import * as T from 'three';
 
-const municipal='https://geoide.ruminahui.gob.ec/image/rest/services/';
-const services={
- base:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
- urban:municipal+'ortofoto_urbano_gadmur/MapServer',
- rural:municipal+'ortoimagen_rural_gadmur/MapServer'
-};
+const service='https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer';
 
-async function aerial(layer,bbox,width,height,signal){
+async function aerial(bbox,width,height,signal){
  const params=new URLSearchParams({bbox:bbox.join(','),bboxSR:4326,imageSR:4326,
-  size:width+','+height,format:layer==='base'?'jpg':'png32',transparent:layer!=='base',f:'image'});
- const response=await fetch(services[layer]+'/export?'+params,{signal});
+  size:width+','+height,format:'jpg',f:'image'});
+ const response=await fetch(service+'/export?'+params,{signal});
  if(!response.ok||!response.headers.get('Content-Type')?.startsWith('image/'))throw Error('Imagen sin cobertura');
  const blob=await response.blob();
  const url=URL.createObjectURL(blob);
@@ -22,7 +17,7 @@ async function aerial(layer,bbox,width,height,signal){
  }finally{URL.revokeObjectURL(url);}
 }
 
-export async function photo(bbox,sector,size,sourceSignal){
+export async function photo(bbox,size,sourceSignal){
  const [w,s,e,n]=bbox;
  const ratio=(e-w)/(n-s),width=Math.max(1,Math.round(size*Math.min(1,ratio))),height=Math.max(1,Math.round(size*Math.min(1,1/ratio)));
  const request=new AbortController();
@@ -30,24 +25,15 @@ export async function photo(bbox,sector,size,sourceSignal){
  const timer=setTimeout(abort,16000);
  sourceSignal.addEventListener('abort',abort,{once:true});
  if(sourceSignal.aborted)abort();
- const {signal}=request;
- const overlay=sector==='valle'||sector==='caldera'?'rural':'urban';
- const [base,local]=await Promise.all([aerial('base',bbox,width,height,signal).catch(()=>null),
-  overlay?aerial(overlay,bbox,width,height,signal).catch(()=>null):null]).finally(()=>{
+ const image=await aerial(bbox,width,height,request.signal).catch(()=>null).finally(()=>{
   clearTimeout(timer);sourceSignal.removeEventListener('abort',abort);
  });
- if(sourceSignal.aborted||(!base&&!local))return null;
- const canvas=document.createElement('canvas');
- canvas.width=width;canvas.height=height;
- const context=canvas.getContext('2d');
- context.fillStyle='#8c8c73';context.fillRect(0,0,width,height);
- if(base)context.drawImage(base,0,0);
- if(local)context.drawImage(local,0,0);
- const texture=new T.CanvasTexture(canvas);
+ if(sourceSignal.aborted||!image)return null;
+ const texture=new T.Texture(image);
+ texture.needsUpdate=true;
  texture.colorSpace=T.SRGBColorSpace;
  texture.anisotropy=4;
- const credits=[local?'Ortofoto GAD Rumiñahui':null,base?'Imagen © Esri y proveedores':null].filter(Boolean).join(' · ');
- return {texture,credits,municipalImage:local};
+ return {texture,credits:'Imagen © Esri y proveedores'};
 }
 
 export async function roofAtlas(packed){
