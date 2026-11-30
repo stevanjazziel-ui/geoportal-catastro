@@ -23,9 +23,9 @@
   </div>
   <div class="legend" aria-label="Espesor simulado"><span><i style="background:#ffd47b"></i>5–50 cm</span><span><i style="background:#f2964c"></i>50 cm–2 m</span><span><i style="background:#b9502e"></i>Más de 2 m</span></div>
   <details><summary>Vista y edificaciones</summary>
-   <div class="choices"><label>Opacidad del lahar<input id="opacity" type="range" min="15" max="100" value="88"></label>
+   <div class="choices"><label>Opacidad del lahar<input id="opacity" type="range" min="15" max="100" value="95"></label>
     <label>Calidad<select id="quality"><option value="auto">Automática</option><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option></select></label>
-    <label id="scaleRow" hidden>Tamaño<input id="scale" type="range" min="0.15" max="3" step="0.01" value="0.45"></label>
+    <label id="scaleRow" hidden>Tamaño<input id="scale" type="range" min="0.15" max="8" step="0.01" value="0.45"></label>
     <label id="rotateRow" hidden>Giro<input id="rotation" type="range" min="-180" max="180" value="0"></label>
    </div>
    <div class="choices"><label class="check"><input id="buildings" type="checkbox"> Edificios</label><label class="check"><input id="aerial" type="checkbox" checked> Imagen aérea</label><label class="check"><input id="labels" type="checkbox" checked> Etiquetas</label><label class="check"><input id="theme" type="checkbox"> Colores de exposición</label><button id="capture">Capturar imagen</button></div>
@@ -36,9 +36,9 @@
    </div><p id="stats"></p>
   </details>
   <section id="card" hidden aria-label="Exposición de la edificación"><button id="closeCard" aria-label="Cerrar ficha">×</button><h2 id="buildingTitle"></h2><dl id="buildingMetrics"></dl><a id="more">Ver ficha completa en Cesium</a><p>Exposición geométrica de la huella.</p></section>
-  <details><summary>Marcador y ayuda</summary><p>Imprime el marcador en A4 al 100 %. Abre «Usar marcador» y encuadra el cuadrado completo sobre una mesa. Separa dos dedos sobre la maqueta para acercarte o júntalos para alejarte.</p><p><a href="ar-marcador.pdf" download>Imprimir PDF</a> · <a href="ar-marcador.png" download>Descargar PNG</a> · <a href="lahars-ar-metodo.html">Datos y pruebas</a></p></details>
+  <details><summary>Marcador y ayuda</summary><p>Imprime el marcador en A4 al 100 %. Abre «Usar marcador» y encuadra el cuadrado completo sobre una mesa. Separa o junta dos dedos sobre la maqueta para cambiar el zoom. Gíralos juntos para rotar la vista.</p><p><a href="ar-marcador.pdf" download>Imprimir PDF</a> · <a href="ar-marcador.png" download>Descargar PNG</a> · <a href="lahars-ar-metodo.html">Datos y pruebas</a></p></details>
   <p class="note">Escenarios simulados para exploración. Consulta los mapas y avisos oficiales para decisiones de emergencia.</p>
  </section>
 </main>
 <dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
-<script type="module" src="lahars-ar.js?v=20261130-zoom"></script></body></html>
+<script type="module" src="lahars-ar.js?v=20261130-giro"></script></body></html>

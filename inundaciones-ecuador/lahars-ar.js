@@ -1,6 +1,6 @@
-import {makeScene} from './lahars-ar-scene.js?v=texturas1';
+import {makeScene} from './lahars-ar-scene.js?v=relieve2';
 import {photo,roofAtlas} from './lahars-ar-imagery.js';
-import {useXR,useMarker} from './lahars-ar-tracking.js?v=zoom1';
+import {useXR,useMarker} from './lahars-ar-tracking.js?v=giro1';
 import {showPortalQR} from './lahars-ar-share.js';
 
 const $=id=>document.getElementById(id);
@@ -119,15 +119,16 @@ let pinch=null,suppressUntil=0;
 function zoomGesture(){
  return Boolean(pinch)||performance.now()<suppressUntil;
 }
-function pointerDistance(){
+function fingerSpan(){
  const [a,b]=zoomPoints.values();
- return Math.hypot(b.x-a.x,b.y-a.y);
+ const dx=b.x-a.x,dy=b.y-a.y;
+ return {distance:Math.max(1,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx)};
 }
 stage.addEventListener('pointerdown',event=>{
  if(mode==='3d'||event.pointerType!=='touch'||event.target.closest('a,button,input')||zoomPoints.size>=2)return;
  zoomPoints.set(event.pointerId,{x:event.clientX,y:event.clientY});
  if(zoomPoints.size===2){
-  pinch={distance:Math.max(1,pointerDistance()),scale:Number($('scale').value)};
+  pinch={...fingerSpan(),scale:Number($('scale').value),rotation:Number($('rotation').value)};
   for(const id of zoomPoints.keys())stage.setPointerCapture(id);
  }
 });
@@ -135,9 +136,11 @@ stage.addEventListener('pointermove',event=>{
  if(!zoomPoints.has(event.pointerId))return;
  zoomPoints.set(event.pointerId,{x:event.clientX,y:event.clientY});
  if(!pinch)return;
- const input=$('scale');
- const size=pinch.scale*pointerDistance()/pinch.distance;
+ const input=$('scale'),span=fingerSpan();
+ const size=pinch.scale*span.distance/pinch.distance;
  input.value=Math.min(Number(input.max),Math.max(Number(input.min),size));
+ const turn=(span.angle-pinch.angle)*180/Math.PI;
+ $('rotation').value=((pinch.rotation-turn+540)%360)-180;
  position();
 });
 function releaseZoom(event){

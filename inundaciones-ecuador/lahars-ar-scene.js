@@ -91,13 +91,18 @@ export function makeScene(stage,onPick){
   return [(lon-lon0)*kx/span,(lat0-lat)*kz/span];
  }
  function sample(lon,lat){
-  const {side,z,bbox:[w,s,e,n],base,span}=reference;
+  const {side,z,bbox:[w,s,e,n],base,span,step}=reference;
   const gx=T.MathUtils.clamp((lon-w)/(e-w)*(side-1),0,side-1);
   const gy=T.MathUtils.clamp((n-lat)/(n-s)*(side-1),0,side-1);
-  const x=Math.min(side-2,Math.floor(gx)),y=Math.min(side-2,Math.floor(gy));
-  const dx=gx-x,dy=gy-y,j=y*side+x;
-  const level=T.MathUtils.lerp(T.MathUtils.lerp(z[j],z[j+1],dx),T.MathUtils.lerp(z[j+side],z[j+side+1],dx),dy)/10;
-  return (level-base)/span;
+  const lastStart=Math.floor((side-2)/step);
+  const x=Math.min(lastStart,Math.floor(gx/step))*step,y=Math.min(lastStart,Math.floor(gy/step))*step;
+  const x1=Math.min(side-1,x+step),y1=Math.min(side-1,y+step);
+  const dx=(gx-x)/(x1-x),dy=(gy-y)/(y1-y);
+  // Use the same diagonal and posts as the visible relief, including the lower LODs.
+  const ne=z[y*side+x1],sw=z[y1*side+x];
+  const level=dx+dy<=1?(1-dx-dy)*z[y*side+x]+dx*ne+dy*sw:
+   (dx+dy-1)*z[y1*side+x1]+(1-dy)*ne+(1-dx)*sw;
+  return (level/10-base)/span;
  }
  function setGrid(terrain,coords,stride){
   [ground,flow,blocks,selected,intersection,lines].forEach(drop);
@@ -107,8 +112,8 @@ export function makeScene(stage,onPick){
   const kx=(Math.PI/180)*a*Math.cos(phi)/p,kz=(Math.PI/180)*a*(1-e2)/p**3;
   const span=Math.max((e-w)*kx,(n-s)*kz);
   const base=terrain.z.reduce((min,z)=>Math.min(min,z),Infinity)/10;
-  reference={...terrain,lon0,lat0,kx,kz,span,base};
   const {side,z}=terrain, step=Math.min(stride,side-1);
+  reference={...terrain,lon0,lat0,kx,kz,span,base,step};
   const columns=[];
   for(let i=0;i<side-1;i+=step)columns.push(i);
   columns.push(side-1);
@@ -141,10 +146,13 @@ export function makeScene(stage,onPick){
   ground=new T.Mesh(relief,new T.MeshLambertMaterial({vertexColors:true}));
   content.add(ground);
 
-  const count=coords.length/8, positions=new Float32Array(count*15), rgb=new Float32Array(positions.length);
-  const heights=new Float32Array(count*5), lookup=new Uint32Array(count*4), vertexKeys=new Map();
+  const count=coords.length/8,positions=new Float32Array(count*15),rgb=new Float32Array(positions.length);
+  const bankEdges=new Uint8Array(count*20),cellUV=new Uint8Array(count*10);
+  const localUV=[0,0,255,0,255,255,0,255,128,128];
+  const heights=new Float32Array(count*5),lookup=new Uint32Array(count*4),vertexKeys=new Map();
   const sides=new Int32Array(count*4).fill(-1), edgeKeys=new Map();
   for(let i=0;i<count;i++){
+   cellUV.set(localUV,i*10);
    let cx=0,cz=0,lon=0,lat=0;
    for(let j=0;j<4;j++){
     const k=i*8+j*2,x=coords[k],y=coords[k+1],point=meters(x,y),key=x+','+y;
@@ -167,34 +175,59 @@ export function makeScene(stage,onPick){
   const mesh=new T.BufferGeometry();
   mesh.setAttribute('position',new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage));
   mesh.setAttribute('color',new T.BufferAttribute(rgb,3).setUsage(T.DynamicDrawUsage));
+  mesh.setAttribute('cellUV',new T.BufferAttribute(cellUV,2,true));
+  mesh.setAttribute('bankEdges',new T.BufferAttribute(bankEdges,4,true).setUsage(T.DynamicDrawUsage));
   mesh.setIndex(new T.BufferAttribute(edges,1).setUsage(T.DynamicDrawUsage));
   mesh.setDrawRange(0,0);
-  const mud=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false});
+  const mud=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,depthWrite:false,
+   polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
   const phase={value:0};
   mud.onBeforeCompile=shader=>{
    shader.uniforms.mudPhase=phase;shader.uniforms.mudScale={value:span};
-   shader.vertexShader='varying vec2 vSediment; uniform float mudScale;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-    '#include <begin_vertex>\nvSediment=position.xz*mudScale;');
-   shader.fragmentShader='varying vec2 vSediment; uniform float mudPhase;\n'+shader.fragmentShader.replace('#include <color_fragment>',
-    '#include <color_fragment>\nvec2 p=vSediment*0.045;\nfloat a=sin(p.x*1.3+p.y*.73+sin(p.y*.68+mudPhase));\nfloat b=sin(p.y*2.4-p.x*.81+sin(p.x*2.9));\ndiffuseColor.rgb*=1.0+0.12*a+0.07*b;');
+   shader.vertexShader='attribute vec2 cellUV; attribute vec4 bankEdges; varying vec2 vSediment, vCell; varying vec4 vBanks; uniform float mudScale;\n'+
+    shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSediment=position.xz*mudScale;vCell=cellUV;vBanks=bankEdges;');
+   shader.fragmentShader=[
+    'varying vec2 vSediment, vCell; varying vec4 vBanks; uniform float mudPhase;',
+    'float sedimentNoise(vec2 p){',
+    ' vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);',
+    ' vec4 h=fract(sin(dot(i,vec2(1.0,57.0))+vec4(0.0,1.0,57.0,58.0))*43758.5453);',
+    ' return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);',
+    '}',
+    shader.fragmentShader.replace('#include <color_fragment>',[
+     '#include <color_fragment>',
+     'vec2 streak=vec2(vSediment.x*.035+.02*vSediment.y,vSediment.y*.24-.08*vSediment.x);',
+     'float sharp=1.0-smoothstep(1.0,4.0,length(fwidth(streak)));',
+     'float relief=sedimentNoise(vSediment*.055)-.5;',
+     'float ridges=sedimentNoise(streak+vec2(mudPhase*.15,0.0))-.5;',
+     'diffuseColor.rgb*=1.0+relief*.31+ridges*.24*sharp;',
+     'vec4 edgeDistance=vec4(vCell.y,1.0-vCell.x,1.0-vCell.y,vCell.x);',
+     'vec4 edgeFade=mix(vec4(1.0),smoothstep(vec4(0.0),vec4(.13),edgeDistance),vBanks);',
+     'diffuseColor.a*=edgeFade.x*edgeFade.y*edgeFade.z*edgeFade.w;'
+    ].join('\n'))
+   ].join('\n');
   };
   flow=new T.Mesh(mesh,mud);
   flow.frustumCulled=false;flow.renderOrder=1;content.add(flow);
-  flow.userData={count,positions,rgb,edges,heights,lookup,sides,phase,
-   sum:new Float32Array(vertexKeys.size),totals:new Uint8Array(vertexKeys.size),bank:new Uint8Array(vertexKeys.size)};
+  flow.userData={count,positions,rgb,edges,heights,lookup,sides,phase,bankEdges,
+   sum:new Float32Array(vertexKeys.size),totals:new Uint8Array(vertexKeys.size),bank:new Uint8Array(vertexKeys.size),
+   colorSum:new Float32Array(vertexKeys.size*3)};
  }
  function renderFlow(values,f,opacity){
   if(!flow)return;
-  const {count,positions,rgb,edges,heights,lookup,sides,sum,totals,bank}=flow.userData;
-  sum.fill(0);totals.fill(0);bank.fill(0);
+  const {count,positions,rgb,edges,heights,lookup,sides,sum,totals,bank,bankEdges,colorSum}=flow.userData;
+  sum.fill(0);totals.fill(0);bank.fill(0);colorSum.fill(0);
   const start=f*2*count;
   for(let i=0;i<count;i++){
-   if(values[start+i]<5)continue;
-   const vertical=values[start+count+i],j=i*4;
+   const depth=values[start+i];
+   if(depth<5)continue;
+   const vertical=values[start+count+i],j=i*4,color=brown[depth<50?0:depth<200?1:2];
    for(let e=0;e<4;e++){
     const v=lookup[j+e],neighbor=sides[j+e];
     sum[v]+=vertical;totals[v]++;
-    if(neighbor<0||values[start+neighbor]<5){bank[v]=1;bank[lookup[j+(e+1)%4]]=1;}
+    colorSum[v*3]+=color.r;colorSum[v*3+1]+=color.g;colorSum[v*3+2]+=color.b;
+    const dry=neighbor<0||values[start+neighbor]<5;
+    for(let k=0;k<5;k++)bankEdges[(i*5+k)*4+e]=dry?255:0;
+    if(dry){bank[v]=1;bank[lookup[j+(e+1)%4]]=1;}
    }
   }
   let N=0;
@@ -206,13 +239,18 @@ export function makeScene(stage,onPick){
     const v=lookup[i*4+k],cm=k===4?values[start+count+i]:bank[v]?0:sum[v]/totals[v];
     const at=(j+k)*3;
     positions[at+1]=heights[j+k]+cm/(100*reference.span);
-    rgb[at]=color.r;rgb[at+1]=color.g;rgb[at+2]=color.b;
+    if(k===4){rgb[at]=color.r;rgb[at+1]=color.g;rgb[at+2]=color.b;}
+    else{
+     const divisor=totals[v],from=v*3;
+     rgb[at]=colorSum[from]/divisor;rgb[at+1]=colorSum[from+1]/divisor;rgb[at+2]=colorSum[from+2]/divisor;
+    }
    }
    for(let e=0;e<4;e++){edges[N++]=j+e;edges[N++]=j+(e+1)%4;edges[N++]=j+4;}
   }
   flow.geometry.setDrawRange(0,N);
   flow.geometry.attributes.position.needsUpdate=true;
   flow.geometry.attributes.color.needsUpdate=true;
+  flow.geometry.attributes.bankEdges.needsUpdate=true;
   flow.geometry.index.needsUpdate=true;
   flow.material.opacity=opacity;
   flow.userData.phase.value=f*.38;

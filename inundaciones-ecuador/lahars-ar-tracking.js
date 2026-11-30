@@ -49,7 +49,7 @@ export async function useXR(view,overlay,events){
     const id=++ticket,hit=latest;
     model.matrix.copy(reticle.matrix);model.matrixWorldNeedsUpdate=true;model.visible=true;placed=true;
     if(hit.createAnchor)hit.createAnchor().then(a=>{if(ticket===id)spaceAnchor=a;else a.delete();}).catch(()=>{});
-    events.status('Maqueta colocada. Puedes caminar alrededor.');
+    events.status('Maqueta colocada. Usa dos dedos para acercar y girar.');
    }else if(placed&&model.visible){
     const pose=event.frame.getPose(event.inputSource.targetRaySpace,space);
     if(!pose)return;
@@ -95,7 +95,7 @@ export async function useMarker(view,stage,events){
    context.update(video);
    if(model.visible===seen)return;
    seen=model.visible;
-   events.status(seen?'Marcador detectado. Separa dos dedos para acercarte.':'Marcador fuera de cuadro. Vuelve a encuadrarlo.');
+   events.status(seen?'Marcador detectado. Usa dos dedos para acercar y girar.':'Marcador fuera de cuadro. Vuelve a encuadrarlo.');
   });
   for(const track of stream.getTracks())track.addEventListener('ended',end,{once:true});
   return {end};
