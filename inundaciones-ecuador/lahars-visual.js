@@ -1,6 +1,6 @@
 'use strict';
 
-window.LaharVisual=(()=>{
+globalThis.LaharVisual=(()=>{
  const sun=[-.52,-.37,.77];
  const lightLength=Math.hypot(...sun);
  const sunlight=sun.map(value=>value/lightLength);
@@ -50,7 +50,7 @@ window.LaharVisual=(()=>{
   return {canvas,bbox:meta.bbox};
  }
 
- function buildingShadows(footprints){
+ function buildingShadows(footprints,maxSide=4096){
   if(!footprints.length)return null;
   let west=Infinity,south=Infinity,east=-Infinity,north=-Infinity;
   for(const {outline} of footprints){
@@ -62,8 +62,8 @@ window.LaharVisual=(()=>{
   const margin=.0006;
   const bbox=[west-margin,south-margin,east+margin,north+margin];
   const spanX=bbox[2]-bbox[0],spanY=bbox[3]-bbox[1];
-  const canvas=document.createElement('canvas');
-  const imageScale=Math.min(111000,4096/Math.max(spanX,spanY));
+  const canvas=typeof document==='undefined'?new OffscreenCanvas(1,1):document.createElement('canvas');
+  const imageScale=Math.min(111000,maxSide/Math.max(spanX,spanY));
   canvas.width=Math.ceil(spanX*imageScale);canvas.height=Math.ceil(spanY*imageScale);
   const sx=canvas.width/spanX,sy=canvas.height/spanY;
   const lonMetres=111320*Math.cos((south+north)*Math.PI/360);

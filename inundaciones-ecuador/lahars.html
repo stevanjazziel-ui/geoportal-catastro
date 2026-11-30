@@ -45,7 +45,7 @@
  <h2 id="exposureHeading" tabindex="-1">Análisis de edificación</h2>
  <div id="exposureBody">
   <p class="small exposure-id" id="exposureId"></p>
-  <div class="exposure-viewport"><div id="exposureMini"></div><div class="exposure-mini-controls"><button id="exposureView" type="button" aria-pressed="false">Vista superior</button><button id="exposureZoomIn" type="button" aria-label="Acercar">+</button><button id="exposureZoomOut" type="button" aria-label="Alejar">−</button></div></div>
+  <div class="exposure-viewport"><div id="exposureMini"></div><div class="exposure-mini-controls"><button id="exposureView" type="button" aria-pressed="false">Vista superior</button><button id="exposureZoomIn" type="button" aria-label="Acercar">+</button><button id="exposureZoomOut" type="button" aria-label="Alejar">−</button><button id="exposureReset" type="button" disabled>Centrar</button></div></div>
   <p id="exposureMiniStatus" class="small">Rojo · proyección de la huella expuesta sobre la cubierta.</p>
   <p class="small" id="exposureMode"></p>
   <div class="exposure-number"><strong id="exposurePct">—</strong><span>de la huella</span></div>
@@ -84,12 +84,18 @@ window.laharCesiumReady=(async()=>{
   const loaded=await new Promise(resolve=>{
    const script=document.createElement('script');
    script.src=base+'Cesium.js';
-   script.onload=()=>resolve(Boolean(window.Cesium));
-   script.onerror=()=>{script.remove();resolve(false);};
+   const stop=setTimeout(()=>complete(false),25000);
+   function complete(ok){
+    clearTimeout(stop);
+    if(!ok)script.remove();
+    resolve(ok);
+   }
+   script.onload=()=>complete(Boolean(window.Cesium));
+   script.onerror=()=>complete(false);
    document.head.append(script);
   });
   if(loaded)return window.Cesium;
  }
  throw Error('No respondieron los servidores de Cesium');
 })();
-</script><script src="imagery-config.js?v=20261116-google-osm2"></script><script src="cesium-imagery.js?v=20261116-google1"></script><script src="lahars-visual.js?v=4"></script><script src="lahars-lidar.js?v=1"></script><script src="lahars-exposure.js?v=20261129-realismo-mini"></script><script src="lahars.js?v=20261129-realismo-mini"></script></body></html>
+</script><script src="imagery-config.js?v=20261116-google-osm2"></script><script src="cesium-imagery.js?v=20261116-google1"></script><script src="lahars-visual.js?v=5"></script><script src="lahars-lidar.js?v=1"></script><script src="lahars-exposure.js?v=20261130-detalle-mini"></script><script src="lahars.js?v=20261130-detalle-mini"></script></body></html>

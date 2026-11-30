@@ -7,7 +7,7 @@
  const archive=!joint&&params.get('escenario')==='espe';
  const focusPita=!joint&&!archive&&params.get('rio')==='pita';
  const campusCenter=[-78.445069,-.315230];
- let meta,viewer,corners,terrain,regional,current,data,maxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,request=0;
+ let meta,viewer,corners,terrain,regional,current,data,maxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,hydrologyLoad;
  let osmBuildings,supplementalBuildings,portraitBuilding,windowDetail;
  let exposure;
  let coverageLayer, reliefLayer, shadowLayer, referenceLayer, visualGrid, lidarReferences;
@@ -48,6 +48,41 @@
   const provider=LaharVisual.canvasProvider(C,canvas,C.Rectangle.fromDegrees(...bbox));
   return viewer.imageryLayers.addImageryProvider(provider);
  }
+ function queueBuildingShadows(footprints){
+  if(!footprints.length)return;
+  function display(canvas,bbox){
+   if(viewer.isDestroyed()){
+    canvas.close?.();
+    return;
+   }
+   shadowLayer=addVisualSurface({canvas,bbox});
+   orderSurfaceLayers();
+   updateBuildingVisibility();
+  }
+  function fallback(){
+   setTimeout(()=>{
+    const surface=LaharVisual.buildingShadows(footprints,1024);
+    if(surface)display(surface.canvas,surface.bbox);
+   },2000);
+  }
+  if(typeof OffscreenCanvas==='undefined'){fallback();return;}
+  let worker;
+  try{
+   worker=new Worker('lahars-shadows-worker.js?v=1');
+   worker.onmessage=({data:{image,bbox}})=>{
+    worker.terminate();
+    display(image,bbox);
+   };
+   worker.onerror=()=>{
+    worker.terminate();
+    fallback();
+   };
+   worker.postMessage(footprints);
+  }catch(_){
+   worker?.terminate();
+   fallback();
+  }
+ }
  function stop(){
   clearInterval(timer);
   timer=null;
@@ -65,7 +100,7 @@
   const rawRoot='https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/';
   const mirror='https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@main/';
   async function read(location){
-   const response=await fetch(location+suffix);
+   const response=await fetch(location+suffix,{signal:AbortSignal.timeout(50000)});
    if(!response.ok)throw Error('No se pudo descargar '+asset.file+' (HTTP '+response.status+')');
    return response.arrayBuffer();
   }
@@ -79,7 +114,34 @@
   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const buffer=await new Response(stream).arrayBuffer();return Type?new Type(buffer):JSON.parse(new TextDecoder().decode(buffer));
  }
- function decodeFrames(a,n,frames){if(a.length!==n*5*frames)throw Error('Número de resultados incorrecto');const stride=5*n;for(let t=1;t<frames;t++)for(let i=0;i<stride;i++)a[t*stride+i]+=a[(t-1)*stride+i];return a;}
+ function decodeFrames(encoded,n,frames){
+  if(encoded.length!==n*5*frames)throw Error('Número de resultados incorrecto');
+  // Only depth and vertical depth are drawn here; the exposure worker has its own verified series.
+  const drawn=new Int32Array(frames*2*n);
+  for(let t=0;t<frames;t++){
+   for(const [target,source] of [[0,0],[1,4]]){
+    const at=(t*2+target)*n,read=(t*5+source)*n;
+    for(let i=0;i<n;i++)drawn[at+i]=encoded[read+i]+(t?drawn[at-2*n+i]:0);
+   }
+  }
+  return drawn;
+ }
+ async function readRun(manifest){
+  const setup=manifest.cases[0],n=manifest.cell_count;
+  const [encoded,peak]=await Promise.all([compressed(setup,Int32Array),compressed(setup.max_asset,Float32Array)]);
+  if(peak.length!==3*n)throw Error('Máximos incompletos');
+  return {data:decodeFrames(encoded,n,setup.frame_count),maxima:peak,n};
+ }
+ async function readSecondary(){
+  const response=await fetch(root+'manifest-cop30.json',{signal:AbortSignal.timeout(20000)});
+  if(!response.ok)throw Error('No se encontró la corrida de Santa Clara');
+  const other=await response.json(),setup=other.cases[0];
+  if(meta.times_s.length!==other.times_s.length||meta.times_s.some((time,i)=>time!==other.times_s[i]))
+   throw Error('Los relojes de las corridas difieren');
+  const [cells,run]=await Promise.all([compressed(other.geometry,Float32Array),readRun(other)]);
+  if(cells.length!==run.n*12)throw Error('Geometría incompleta de Santa Clara');
+  return {...run,corners:cells,proof:{depth:setup.sha256,peak:setup.max_asset.sha256,geometry:other.geometry.sha256}};
+ }
  function sampleTerrain(a,m,lon,lat){const [w,s,e,n]=m.bbox;if(lon<w||lon>e||lat<s||lat>n)return null;const x=Math.max(0,Math.min(m.cols-1,(lon-w)/(e-w)*(m.posts?m.cols-1:m.cols)-(m.posts?0:.5))),y=Math.max(0,Math.min(m.rows-1,(n-lat)/(n-s)*(m.posts?m.rows-1:m.rows)-(m.posts?0:.5))),ix=Math.min(m.cols-2,Math.floor(x)),iy=Math.min(m.rows-2,Math.floor(y)),fx=x-ix,fy=y-iy;const z=(r,c)=>a[r*m.cols+c]*m.scale;return (z(iy,ix)*(1-fx)+z(iy,ix+1)*fx)*(1-fy)+(z(iy+1,ix)*(1-fx)+z(iy+1,ix+1)*fx)*fy;}
  function elevation(lon,lat){const bg=sampleTerrain(regional,meta.regional,lon,lat)??0,fine=sampleTerrain(terrain,meta.terrain,lon,lat);if(fine===null)return bg;const [w,s,e,n]=meta.terrain.bbox,margin=Math.min(lon-w,e-lon,lat-s,n-lat)*111000,blend=Math.min(1,Math.max(0,margin/500));return bg*(1-blend)+fine*blend;}
  function city(){const municipal=meta?.adaptation?.terrain?.model_file==='municipal_hybrid_30m.tif',lon=municipal?-78.435:-78.447,lat=municipal?-.344:-.333;viewer.camera.flyToBoundingSphere(new C.BoundingSphere(C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat)),municipal?2100:1500),{offset:new C.HeadingPitchRange(0,C.Math.toRadians(-50),municipal?9000:5500)});}
@@ -267,10 +329,10 @@
   return {cells,matched,remaining:Int32Array.from(archived.values())};
  }
  function depths(all){
-  const offset=frame*5*meta.cell_count;
+  const offset=frame*2*meta.cell_count;
   const primary=all?maxima:data.subarray(offset,offset+meta.cell_count);
   if(!joint)return primary;
-  const archivedOffset=frame*5*secondary.n;
+  const archivedOffset=frame*2*secondary.n;
   const other=all?secondary.maxima:secondary.data.subarray(archivedOffset,archivedOffset+secondary.n);
   const values=new Float32Array(meta.cell_count+combinedGrid.remaining.length);
   values.set(primary.subarray(0,meta.cell_count));
@@ -315,11 +377,11 @@
   const cells=combinedGrid?.cells||corners, depth=depths(all);
   visualGrid??=LaharVisual.flowTopology(cells);
   const {colors:cornerColors,counts}=LaharVisual.flowCornerColors(visualGrid,depth,flowColors,depthClass);
-  const n=meta.cell_count, offset=frame*5*n;
+  const n=meta.cell_count, offset=frame*2*n;
   const textureOffset=all?0:frame*2.4;
   for(let i=0;i<cells.length/12;i++){
     if(depth[i]<5)continue;
-    const zOffset=all||joint?2:data[offset+4*n+i]/100+1.5;
+    const zOffset=all||joint?2:data[offset+n+i]/100+1.5;
     const rgba=flowColors[depthClass(depth[i])],k=positions.length/3;
     const [red,green,blue]=rgba;
     const first=i*4;
@@ -399,7 +461,17 @@
   $('follow').disabled=true;
   data=null;
   draw();
-  const id=++request;$('loading').hidden=false;$('loading').textContent='Cargando el cálculo elegido…';$('play').disabled=true;$('time').disabled=true;$('maximum').disabled=true;current=meta.cases[0];const [encoded,max]=await Promise.all([compressed(current,Int32Array),compressed(current.max_asset,Float32Array)]);if(id!==request)return;data=decodeFrames(encoded,meta.cell_count,current.frame_count);maxima=max;if(maxima.length!==3*meta.cell_count)throw Error('Máximos incompletos');frame=archive?meta.times_s.length-1:30;$('maximum').checked=archive;$('play').disabled=false;$('maximum').disabled=false;$('follow').disabled=false;$('loading').hidden=true;$('story').textContent='Entrada hipotética de '+fmt(current.mixture_input_m3/1e6,0)+' millones de m³ de mezcla en 15 minutos. El cálculo sigue el flujo durante 150 minutos; no representa una erupción pronosticada.';$('balance').textContent='Diferencia en el balance del flujo y del lecho: '+(current.mixture_balance_relative_error*100<.001?'menor del 0,001 %':fmt(current.mixture_balance_relative_error*100,5)+' %')+'. Este control numérico no valida el escenario real.';$('report').href=root+current.report;$('input').href=root+current.id+'-input.txt';
+  $('loading').hidden=false;$('loading').textContent='Cargando el cálculo elegido…';
+  $('play').disabled=true;$('time').disabled=true;$('maximum').disabled=true;
+  const ready=await hydrologyLoad;
+  hydrologyLoad=null;
+  if(ready.error)throw ready.error;
+  const [primary,other]=ready.values;
+  ({data,maxima}=primary);
+  secondary=other;
+  if(joint)combinedGrid=alignGrids();
+  current=meta.cases[0];
+  frame=archive?meta.times_s.length-1:30;$('maximum').checked=archive;$('play').disabled=false;$('maximum').disabled=false;$('follow').disabled=false;$('loading').hidden=true;$('story').textContent='Entrada hipotética de '+fmt(current.mixture_input_m3/1e6,0)+' millones de m³ de mezcla en 15 minutos. El cálculo sigue el flujo durante 150 minutos; no representa una erupción pronosticada.';$('balance').textContent='Diferencia en el balance del flujo y del lecho: '+(current.mixture_balance_relative_error*100<.001?'menor del 0,001 %':fmt(current.mixture_balance_relative_error*100,5)+' %')+'. Este control numérico no valida el escenario real.';$('report').href=root+current.report;$('input').href=root+current.id+'-input.txt';
   if(meta.adaptation){$('intro').textContent='Pulsa «Seguir el lahar» para ver el avance desde el Cotopaxi. Con «Enfocar Pita» o «Enfocar Santa Clara» puedes explorar el alcance en cada cauce.';const a=meta.adaptation;$('story').textContent='Aporte inicial de '+fmt(a.water_input_m3/1e6,2)+' millones de m³ de agua en nueve puntos del flanco norte. El modelo calcula el arrastre y depósito de sedimentos durante 150 minutos.';$('noticeTitle').textContent='Adaptación de un estudio';$('noticeText').textContent='No está validada para predecir una erupción. Usa un terreno global de 30 m y ubicaciones aproximadas de las fuentes; difiere del modelo original.';$('inputMethod').textContent='Se aplican los nueve hidrogramas de agua del estudio de 2025: liberación simultánea, pico a los 2,5 minutos y fin a los 15 minutos. La concentración inicial de sólidos es cero; aumenta por erosión. No son las antiguas entradas hipotéticas de mezcla de 10, 30 y 60 millones de m³.';$('terrainMethod').textContent='Terreno Copernicus GLO-30, de unos 30 m, que puede incluir vegetación y edificios. Se corrigieron solo depresiones que requerían elevar el terreno hasta 2 m. No es el MDT fotogramétrico fino del estudio. Las fuentes se digitalizaron de su mapa y no son sus coordenadas GIS originales. No se modificó la animación para imponer una llegada publicada.';$('studyResults').hidden=false;const b=a.city_arrival_bracket_s;$('arrival').textContent=b?fmt(b[0]/60,2)+'–'+fmt(b[1]/60,2)+' min':'No alcanzó el área en 150 min';const section=a.section;const passage=section.integrated_m3.north_m3;$('transport').textContent=passage>0&&passage<10000?fmt(passage,0)+' m³':fmt(passage/1e6,2)+' millones de m³';$('scientificReport').href=root+a.scientific_report;$('hydrograph').href=root+a.section_hydrograph;}
   if(meta.adaptation)$('terrainMethod').textContent+=' En pantalla, el espesor se dibuja sobre un terreno fijo para que la erosión no oculte el flujo. Las cotas exactas permanecen en los resultados numéricos. Los máximos del área pueden estar dentro de cañones; no son profundidades uniformes en las calles.';
   if(meta.adaptation?.terrain?.model_file==='municipal_hybrid_30m.tif'){
@@ -562,7 +634,8 @@
       float fine=1.0-smoothstep(.07,.23,length(fwidth(v_surface.xy)));
       float aggregate=(noise(v_surface.xy*17.0)-.5)*.13*fine;
       float mottling=(noise(v_surface.xy*2.5)-.5)*.11*nearRoof;
-      roof*=.98+aggregate+mottling;
+      float slopeLight=pow(clamp(n.z,0.0,1.0),5.0);
+      roof*=.96+aggregate+mottling+.055*slopeLight;
       roof*=.82+.18*light;
      }
      out_FragColor=czm_gammaCorrect(vec4(roof*(0.93+0.07*light),1.0));
@@ -616,6 +689,8 @@
      float roughness=(noise(wall*17.0)-.5)*.16*fine+(noise(wall*2.8)-.5)*.09;
      float runoff=noise(vec2(wall.x*3.0,wall.y*.24)+seed*31.0);
      facade*=1.0+roughness-.13*smoothstep(.56,.95,runoff);
+     float plinth=1.0-smoothstep(.13,.22,wall.y);
+     facade=mix(facade,facade*vec3(.66,.68,.69),plinth);
      vec2 pane=fract(panel)-.5;
      float bevel=1.0-smoothstep(.01,.07,min(width-abs(pane.x),.22-abs(pane.y)));
      float facing=abs(dot(normalize(-v_positionEC),normalize(v_normalEC)));
@@ -626,6 +701,8 @@
      facade=mix(facade,plaster*.33,windows*bevel*.62);
      facade=mix(facade,vec3(.54,.55,.53),windowFrame*.67);
      facade=mix(facade,plaster*1.12,sill*.33);
+     float lintel=band(panel.y-.245,.030,aa.y)*band(panel.x,width+.04,aa.x)*permitted*detail;
+     facade=mix(facade,plaster*.79,lintel*.48);
      facade*=mix(.63,1.0,smoothstep(0.0,.55,wall.y));
     }
     vec2 paneNormal=vec2(cos(v_window.w),sin(v_window.w));
@@ -959,6 +1036,7 @@
   let detailed=0,lidarCount=0,roofCount=0;
   const records=new Map();
   for(const [index,feature] of features.entries()){
+   if(index&&index%1500===0)await new Promise(resolve=>setTimeout(resolve,0));
    if(duplicates.has(index))continue;
    const p=feature.properties,external=Boolean(feature.osmId),change=verified?.revisions[index];
    const buildingKey=external?feature.osmId:'cat-'+index;
@@ -1096,11 +1174,6 @@
    scenario:current.id,depth:current.sha256,peak:current.max_asset.sha256,geometry:meta.geometry.sha256,
    other:secondary?.proof
   });
-  const shadowImage=LaharVisual.buildingShadows(shadowFootprints);
-  if(shadowImage){
-   shadowLayer=addVisualSurface(shadowImage);
-   orderSurfaceLayers();
-  }
   $('buildingSource').disabled=false;
   updateBuildingVisibility();
   const revisionCount=Object.keys(verified?.revisions||{}).filter(index=>!duplicates.has(Number(index))).length;
@@ -1117,27 +1190,20 @@
    (audit?.summary.confirmacion_retornos?.desniveles_nuevos?' '+fmt(audit.summary.confirmacion_retornos.desniveles_nuevos,0)+' cruces con desniveles verificados en la nube original.':'')+
    (audit?.new.length?' '+fmt(audit.new.length,0)+' edificios adicionales contrastados con LiDAR y ortofoto.':'');
   viewer.scene.requestRender();
+  queueBuildingShadows(shadowFootprints);
   if(windowDetail&&params.get('detalle')==='ventana')focusIllustratedWindow(windowDetail);
   void addCesiumBuildings();
  }
  try{
   $(joint?'switchJoint':archive?'switchSantaClara':'switchPita').setAttribute('aria-current','page');
-  C=await window.laharCesiumReady;
-  const manifest=await fetch(root+(archive?'manifest-cop30.json':'manifest.json'),{cache:'no-store'});
+  const [engine,manifest]=await Promise.all([window.laharCesiumReady,fetch(root+(archive?'manifest-cop30.json':'manifest.json'),
+   {cache:'no-store',signal:AbortSignal.timeout(20000)})]);
+  C=engine;
   if(!manifest.ok)throw Error('No se encontró la ficha del escenario');
-  meta=await manifest.json();[corners,terrain,regional]=await Promise.all([compressed(meta.geometry,Float32Array),compressed(meta.terrain,Uint16Array),compressed(meta.regional,Int16Array)]);if(corners.length!==meta.cell_count*12||terrain.length!==meta.terrain.rows*meta.terrain.cols)throw Error('Geometría incompleta');
-  if(joint){
-   const response=await fetch(root+'manifest-cop30.json');
-   if(!response.ok)throw Error('No se encontró la corrida de Santa Clara');
-   const other=await response.json(),caseData=other.cases[0],n=other.cell_count;
-   if(meta.times_s.length!==other.times_s.length||meta.times_s.some((time,i)=>time!==other.times_s[i]))throw Error('Los relojes de las corridas difieren');
-   const [cells,states,peak]=await Promise.all([compressed(other.geometry,Float32Array),
-    compressed(caseData,Int32Array),compressed(caseData.max_asset,Float32Array)]);
-   if(cells.length!==n*12||peak.length!==n*3)throw Error('Datos incompletos de Santa Clara');
-   secondary={corners:cells,data:decodeFrames(states,n,caseData.frame_count),maxima:peak,n,
-    proof:{depth:caseData.sha256,peak:caseData.max_asset.sha256,geometry:other.geometry.sha256}};
-   combinedGrid=alignGrids();
-  }
+  meta=await manifest.json();
+  hydrologyLoad=Promise.all([readRun(meta),joint?readSecondary():null]).then(values=>({values}),error=>({error}));
+  [corners,terrain,regional]=await Promise.all([compressed(meta.geometry,Float32Array),compressed(meta.terrain,Uint16Array),compressed(meta.regional,Int16Array)]);
+  if(corners.length!==meta.cell_count*12||terrain.length!==meta.terrain.rows*meta.terrain.cols)throw Error('Geometría incompleta');
   const scheme=new C.GeographicTilingScheme(),provider=new C.CustomHeightmapTerrainProvider({width:64,height:64,tilingScheme:scheme,credit:meta.adaptation?.terrain?.model_file==='municipal_hybrid_30m.tif'?'MDT GAD Rumiñahui · Copernicus GLO-30 © DLR/Airbus · UE/ESA · SRTM/Mapzen':meta.adaptation?'Copernicus GLO-30 © DLR/Airbus · UE/ESA · contexto Mapzen · Kestrel sin calibración local':'Contexto SRTM/Mapzen · cálculo regional Kestrel sin calibrar',callback:(x,y,level)=>{const r=scheme.tileXYToRectangle(x,y,level),a=new Float32Array(4096);for(let j=0;j<64;j++)for(let i=0;i<64;i++)a[j*64+i]=elevation(C.Math.toDegrees(r.west+(r.east-r.west)*i/63),C.Math.toDegrees(r.north-(r.north-r.south)*j/63));return a;}});
   C.Ion.defaultAccessToken='';viewer=new C.Viewer('viewer',{baseLayer:new C.ImageryLayer(window.EcuadorImagery.fallback(C)),terrainProvider:provider,baseLayerPicker:false,geocoder:false,timeline:false,animation:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,fullscreenButton:false,infoBox:false,selectionIndicator:false,requestRenderMode:true});viewer.scene.globe.depthTestAgainstTerrain=true;
   lidarReferences=window.attachLidarReferences?.(viewer,C,orderSurfaceLayers);
@@ -1146,16 +1212,16 @@
    cells:()=>combinedGrid?.cells||corners,
    cellState:index=>{
     if(!data)return null;
-    const n=meta.cell_count, offset=frame*5*n, all=$('maximum').checked;
+    const n=meta.cell_count, offset=frame*2*n, all=$('maximum').checked;
     const local=index<n?index:-1;
     const other=joint?(index<n?combinedGrid.matched[index]:combinedGrid.remaining[index-n]):-1;
-    const remoteOffset=joint?frame*5*secondary.n:0;
+    const remoteOffset=joint?frame*2*secondary.n:0;
     const left=local<0?0:all?maxima[local]:data[offset+local];
     const right=other<0?0:all?secondary.maxima[other]:secondary.data[remoteOffset+other];
     const useOther=right>left;
     const depth=useOther?right:left;
-    const vertical=all?depth:useOther?secondary.data[remoteOffset+4*secondary.n+other]:
-     local<0?0:data[offset+4*n+local];
+    const vertical=all?depth:useOther?secondary.data[remoteOffset+secondary.n+other]:
+     local<0?0:data[offset+n+local];
     return {depth,vertical,color:flowColors[depthClass(depth)]};
    }
   });

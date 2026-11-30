@@ -79,7 +79,7 @@ window.LaharExposure=(()=>{
    baseLayerPicker:false,geocoder:false,timeline:false,animation:false,homeButton:false,
    sceneModePicker:false,navigationHelpButton:false,fullscreenButton:false,infoBox:false,
    selectionIndicator:false,scene3DOnly:true,skyBox:false,requestRenderMode:true,
-   contextOptions:{webgl:{preserveDrawingBuffer:true}}
+   msaaSamples:4,contextOptions:{webgl:{preserveDrawingBuffer:true}}
   });
   try{
    mini.scene.globe.depthTestAgainstTerrain=true;
@@ -87,12 +87,21 @@ window.LaharExposure=(()=>{
    mini.scene.backgroundColor=C.Color.fromCssColorString('#4b5650');
    mini.scene.fog.enabled=false;
    mini.scene.skyAtmosphere.show=false;
+   mini.scene.postProcessStages.fxaa.enabled=true;
+   const imagery=mini.imageryLayers.get(0);
+   imagery.saturation=.82;
+   imagery.contrast=1.04;
    mini.scene.primitives.add(create(record));
    const [w,s,e,n]=record.bounds;
    const lon=(w+e)/2,lat=(s+n)/2;
    const ground=elevation(lon,lat),height=Math.max(1,record.top-ground);
    const size=Math.max(9,Math.hypot((e-w)*111320*Math.cos(C.Math.toRadians(lat)),(n-s)*111130),height);
-   const center=C.Cartesian3.fromDegrees(lon,lat,ground+height*.44);
+   const center=C.Cartesian3.fromDegrees(lon,lat,(record.base+record.top)/2);
+   const corners=[];
+   for(const x of [w,e])for(const y of [s,n])for(const z of [record.base,record.top]){
+    const point=C.Cartesian3.fromDegrees(x,y,z);
+    corners.push(C.Cartesian3.subtract(point,center,new C.Cartesian3()));
+   }
    const polygons=record.geometry.type==='MultiPolygon'?record.geometry.coordinates:[record.geometry.coordinates];
    const shade=LaharVisual.buildingShadows(polygons.map(([outline])=>({outline,height})));
    if(shade){
@@ -111,8 +120,19 @@ window.LaharExposure=(()=>{
    const surfaces=roofSurfaces(record);
    let water,highlight;
    function orientation(top){
-    mini.camera.lookAt(center,new C.HeadingPitchRange(C.Math.toRadians(43),C.Math.toRadians(top?-90:-32),
-     Math.max(22,size*(top?1.66:1.48))));
+    mini.resize();
+    const camera=mini.camera;
+    const pose=new C.HeadingPitchRange(C.Math.toRadians(top?0:43),C.Math.toRadians(top?-90:-33),Math.max(14,size*1.65));
+    camera.lookAt(center,pose);
+    const halfHeight=Math.tan(camera.frustum.fovy/2);
+    const halfWidth=halfHeight*camera.frustum.aspectRatio;
+    const dot=C.Cartesian3.dot;
+    if(halfWidth>0&&halfHeight>0){
+     pose.range=Math.max(14,...corners.map(v=>
+      Math.max(Math.abs(dot(v,camera.rightWC))/halfWidth,Math.abs(dot(v,camera.upWC))/halfHeight)/.78
+       -dot(v,camera.directionWC)));
+     camera.lookAt(center,pose);
+    }
     mini.scene.requestRender();
    }
    function polygon(rings,at,color){
@@ -138,7 +158,7 @@ window.LaharExposure=(()=>{
     water=layer(local.flatMap(({i,ring})=>{
      const v=cellState(i);
      if(!v||v.depth<threshold)return [];
-     const color=C.Color.fromBytes(...v.color.slice(0,3),175);
+     const color=C.Color.fromBytes(...v.color.slice(0,3),127);
      const instance=polygon([ring],(x,y,z)=>z+Math.max(.11,v.vertical/100)+.04,color);
      return instance?[instance]:[];
     }));
@@ -148,7 +168,7 @@ window.LaharExposure=(()=>{
       const surface=surfaces.find(r=>contains(r.ring,lon,lat));
       return (surface?surface.z(lon,lat):record.top)+.18;
      };
-     const instance=polygon(adjusted,at,C.Color.fromBytes(214,42,46,202));
+     const instance=polygon(adjusted,at,C.Color.fromBytes(203,29,38,148));
      return instance?[instance]:[];
     }));
     mini.scene.requestRender();
@@ -343,7 +363,7 @@ window.LaharExposure=(()=>{
      mini=miniView(options,record,create);
      $('exposureMiniStatus').textContent='Rojo · proyección de la huella expuesta sobre la cubierta.';
     }catch(_){$('exposureMiniStatus').textContent='La vista 3D individual no pudo iniciar en este dispositivo.';}
-    flags([$('exposureView'),$('exposureZoomIn'),$('exposureZoomOut')],!mini);
+    flags([$('exposureView'),$('exposureZoomIn'),$('exposureZoomOut'),$('exposureReset')],!mini);
    }
    $('exposureImage').disabled=!mini;
    mini?.update(detail,threshold);
@@ -427,7 +447,7 @@ window.LaharExposure=(()=>{
    if(mini){mini.destroy();mini=null;}
    miniTried=false;
    $('exposureMiniStatus').textContent='Preparando la vista 3D…';
-   flags([$('exposureView'),$('exposureZoomIn'),$('exposureZoomOut')],true);
+   flags([$('exposureView'),$('exposureZoomIn'),$('exposureZoomOut'),$('exposureReset')],true);
    $('exposureHeading').focus({preventScroll:true});
    remember();
    void refresh();
@@ -522,6 +542,9 @@ window.LaharExposure=(()=>{
   });
   $('exposureZoomIn').addEventListener('click',()=>mini?.zoom(.18));
   $('exposureZoomOut').addEventListener('click',()=>mini?.zoom(-.22));
+  $('exposureReset').addEventListener('click',()=>{
+   mini?.orientation($('exposureView').getAttribute('aria-pressed')==='true');
+  });
   $('exposureImage').addEventListener('click',capture);
   pane.addEventListener('keydown',event=>{if(event.key==='Escape')close();});
   theme.addEventListener('change',()=>{
