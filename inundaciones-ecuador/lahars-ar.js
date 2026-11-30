@@ -1,6 +1,6 @@
 import {makeScene} from './lahars-ar-scene.js?v=texturas1';
 import {photo,roofAtlas} from './lahars-ar-imagery.js';
-import {useXR,useMarker} from './lahars-ar-tracking.js';
+import {useXR,useMarker} from './lahars-ar-tracking.js?v=zoom1';
 import {showPortalQR} from './lahars-ar-share.js';
 
 const $=id=>document.getElementById(id);
@@ -114,6 +114,39 @@ function play(){
   if(frame>=data.times.length-1)stop();
  },950/Number($('speed').value));
 }
+const zoomPoints=new Map();
+let pinch=null,suppressUntil=0;
+function zoomGesture(){
+ return Boolean(pinch)||performance.now()<suppressUntil;
+}
+function pointerDistance(){
+ const [a,b]=zoomPoints.values();
+ return Math.hypot(b.x-a.x,b.y-a.y);
+}
+stage.addEventListener('pointerdown',event=>{
+ if(mode==='3d'||event.pointerType!=='touch'||event.target.closest('a,button,input')||zoomPoints.size>=2)return;
+ zoomPoints.set(event.pointerId,{x:event.clientX,y:event.clientY});
+ if(zoomPoints.size===2){
+  pinch={distance:Math.max(1,pointerDistance()),scale:Number($('scale').value)};
+  for(const id of zoomPoints.keys())stage.setPointerCapture(id);
+ }
+});
+stage.addEventListener('pointermove',event=>{
+ if(!zoomPoints.has(event.pointerId))return;
+ zoomPoints.set(event.pointerId,{x:event.clientX,y:event.clientY});
+ if(!pinch)return;
+ const input=$('scale');
+ const size=pinch.scale*pointerDistance()/pinch.distance;
+ input.value=Math.min(Number(input.max),Math.max(Number(input.min),size));
+ position();
+});
+function releaseZoom(event){
+ if(!zoomPoints.delete(event.pointerId))return;
+ if(pinch)suppressUntil=performance.now()+300;
+ pinch=null;
+}
+for(const type of ['pointerup','pointercancel'])stage.addEventListener(type,releaseZoom);
+stage.addEventListener('lostpointercapture',event=>{if(event.target===stage)releaseZoom(event);});
 function position(){
  view.representation(Number($('scale').value),Number($('rotation').value)*Math.PI/180);
 }
@@ -129,7 +162,8 @@ function modeUI(){
 let hasXR=false;
 navigator.xr?.isSessionSupported('immersive-ar').then(result=>{hasXR=result;modeUI();}).catch(()=>{});
 function returned(){
- active=null;mode='3d';document.body.classList.remove('xr');modeUI();status('Vista 3D interactiva');
+ active=null;mode='3d';zoomPoints.clear();pinch=null;suppressUntil=0;
+ document.body.classList.remove('xr');modeUI();status('Vista 3D interactiva');
 }
 async function startMode(requested){
  if(active)return;
@@ -147,7 +181,7 @@ async function startMode(requested){
  }
  $('startXR').disabled=$('startMarker').disabled=true;
  try{
-  const events={status,finished:returned};
+  const events={status,finished:returned,zoomGesture};
   active=await (requested==='xr'?useXR(view,$('overlay'),events):useMarker(view,stage,events));
   mode=requested;
   document.body.classList.toggle('xr',mode==='xr');
@@ -254,7 +288,7 @@ function present(result){
  }));
 }
 function showBuilding(row){
- if(!row)return;
+ if(!row||zoomGesture())return;
  selectedSlot=row.slot;
  view.select(row.slot);
  $('card').hidden=false;

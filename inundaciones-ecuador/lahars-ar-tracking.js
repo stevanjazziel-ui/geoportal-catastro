@@ -6,7 +6,11 @@ export async function useXR(view,overlay,events){
  });
  let source,placed=false,latest=null,spaceAnchor=null,ticket=0;
  let reticle;
+ function blockGesture(event){
+  if(events.zoomGesture()||event.target.closest('button,input,select,a,details'))event.preventDefault();
+ }
  function cleanup(){
+  overlay.removeEventListener('beforexrselect',blockGesture);
   ticket++;source?.cancel();spaceAnchor?.delete();reticle?.removeFromParent();reticle?.geometry.dispose();reticle?.material.dispose();
   view.setMode('3d');events.finished();
  }
@@ -40,6 +44,7 @@ export async function useXR(view,overlay,events){
    }
   });
   session.addEventListener('select',event=>{
+   if(events.zoomGesture())return;
    if(!placed&&latest){
     const id=++ticket,hit=latest;
     model.matrix.copy(reticle.matrix);model.matrixWorldNeedsUpdate=true;model.visible=true;placed=true;
@@ -52,7 +57,7 @@ export async function useXR(view,overlay,events){
     view.pick(null,new T.Vector3().setFromMatrixPosition(matrix),new T.Vector3(0,0,-1).transformDirection(matrix));
    }
   });
-  overlay.addEventListener('beforexrselect',ev=>{if(ev.target.closest('button,input,select,a,details'))ev.preventDefault();});
+  overlay.addEventListener('beforexrselect',blockGesture);
   return {end:()=>session.end(),relocate};
  }catch(error){await session.end().catch(()=>{});throw error;}
 }
@@ -90,7 +95,7 @@ export async function useMarker(view,stage,events){
    context.update(video);
    if(model.visible===seen)return;
    seen=model.visible;
-   events.status(seen?'Marcador detectado.':'Marcador fuera de cuadro. Vuelve a encuadrarlo.');
+   events.status(seen?'Marcador detectado. Separa dos dedos para acercarte.':'Marcador fuera de cuadro. Vuelve a encuadrarlo.');
   });
   for(const track of stream.getTracks())track.addEventListener('ended',end,{once:true});
   return {end};
