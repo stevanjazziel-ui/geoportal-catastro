@@ -1,6 +1,5 @@
 import * as T from 'three';
 import {USDZExporter} from 'three/addons/exporters/USDZExporter.js';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const tones=[0xffd47b,0xf2964c,0xb9502e].map(hex=>new T.Color(hex));
 const material=color=>new T.MeshStandardMaterial({color,roughness:.92});
@@ -68,6 +67,59 @@ function addFlow(group,flow,ground,context){
   group.add(new T.Mesh(geo,material(tones[col])));
  }
 }
+function finishTexture(roof){
+ const canvas=document.createElement('canvas');
+ canvas.width=canvas.height=64;
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle=roof?'#b6b7b0':'#c6bba7';ctx.fillRect(0,0,64,64);
+ if(roof){
+  ctx.fillStyle='#9c9e96';
+  for(let x=0;x<64;x+=6)ctx.fillRect(x,0,1,64);
+ }else{
+  ctx.fillStyle='#a49882';ctx.fillRect(0,1,64,2);
+  ctx.fillStyle='#3d4f53';ctx.fillRect(11,17,41,27);
+  ctx.fillStyle='#9fa9a6';ctx.fillRect(30,17,2,27);
+ }
+ const map=new T.CanvasTexture(canvas);
+ map.colorSpace=T.SRGBColorSpace;
+ map.wrapS=map.wrapT=T.RepeatWrapping;
+ return map;
+}
+function addBuildings(group,{geometry,slots,atlas}){
+ const {position,normal,finish,aerialUV,aerialValid}=geometry.attributes;
+ const bins=Array.from({length:4},()=>({positions:[],normals:[],uv:[]}));
+ const included=new Set();
+ for(let i=0;i+2<slots.length;i+=3){
+  if(!included.has(slots[i])&&included.size>=450)break;
+  included.add(slots[i]);
+  const top=normal.getY(i)>.6;
+  const band=top?(atlas&&aerialValid.getX(i)>.5?0:1):finish.getW(i)>.5?2:3;
+  const dst=bins[band];
+  for(let j=i;j<i+3;j++){
+   dst.positions.push(position.getX(j),position.getY(j),position.getZ(j));
+   dst.normals.push(normal.getX(j),normal.getY(j),normal.getZ(j));
+   if(band===0)dst.uv.push(aerialUV.getX(j),1-aerialUV.getY(j));
+   else if(top)dst.uv.push(position.getX(j)*180,position.getZ(j)*180);
+   else dst.uv.push(finish.getX(j),finish.getY(j));
+  }
+ }
+ const maps=[];
+ for(const [band,bin] of bins.entries()){
+  if(!bin.positions.length)continue;
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(bin.positions,3));
+  geo.setAttribute('normal',new T.Float32BufferAttribute(bin.normals,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(bin.uv,2));
+  const finish=material(band===3?0xc6bba7:0xffffff);
+  if(band===0){
+   finish.map=new T.CanvasTexture(atlas);
+   finish.map.colorSpace=T.SRGBColorSpace;
+  }else if(band!==3)finish.map=finishTexture(band===1);
+  if(finish.map)maps.push(finish.map);
+  group.add(new T.Mesh(geo,finish));
+ }
+ return maps;
+}
 export async function buildQuickLook({terrain,flow,reference,orthophoto,buildings}){
  const group=new T.Group(),surface=terrain.clone();
  const {textureCanvas,context}=groundMap(reference,orthophoto);
@@ -77,11 +129,7 @@ export async function buildQuickLook({terrain,flow,reference,orthophoto,building
  ground.geometry.computeBoundingBox();ground.material.map=texture;
  group.add(ground);
  if(flow)addFlow(group,flow,ground,context);
- if(buildings.length){
-  const geo=mergeGeometries(buildings);
-  buildings.forEach(part=>part.dispose());
-  if(geo)group.add(new T.Mesh(geo,material(0xbab4a2)));
- }
+ const buildingMaps=buildings?addBuildings(group,buildings):[];
  group.scale.setScalar(.48);
  group.updateMatrixWorld(true);
  try{
@@ -90,5 +138,6 @@ export async function buildQuickLook({terrain,flow,reference,orthophoto,building
  }finally{
   group.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
   texture.dispose();
+  for(const map of buildingMaps)map.dispose();
  }
 }

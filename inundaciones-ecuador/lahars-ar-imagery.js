@@ -31,7 +31,7 @@ export async function photo(bbox,sector,size,sourceSignal){
  sourceSignal.addEventListener('abort',abort,{once:true});
  if(sourceSignal.aborted)abort();
  const {signal}=request;
- const overlay=sector==='valle'?null:sector==='caldera'?'rural':'urban';
+ const overlay=sector==='valle'||sector==='caldera'?'rural':'urban';
  const [base,local]=await Promise.all([aerial('base',bbox,width,height,signal).catch(()=>null),
   overlay?aerial(overlay,bbox,width,height,signal).catch(()=>null):null]).finally(()=>{
   clearTimeout(timer);sourceSignal.removeEventListener('abort',abort);
@@ -55,12 +55,18 @@ export async function roofAtlas(packed){
  const v=new DataView(packed.buffer,packed.byteOffset,packed.byteLength);
  const width=v.getUint16(0,true),height=v.getUint16(2,true),offset=4+count*6;
  if(!width||!height||width>4096||height>4096||packed.byteLength!==offset+3*width*height)throw Error('Atlas de cubiertas incompleto');
- // The public atlas stores RGB. Convert once to the upload format used by Three.js.
- const pixels=new Uint8Array(width*height*4);
- for(let a=offset,b=0;a<packed.length;a+=3,b+=4){
+ const atlas=document.createElement('canvas');
+ const w=Math.min(2048,width),h=Math.min(2048,height);
+ atlas.width=w;atlas.height=h;
+ const ctx=atlas.getContext('2d'),image=ctx.createImageData(w,h),pixels=image.data;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const a=offset+(Math.floor((y+.5)*height/h)*width+Math.floor((x+.5)*width/w))*3;
+  const b=(y*w+x)*4;
   pixels[b]=packed[a];pixels[b+1]=packed[a+1];pixels[b+2]=packed[a+2];pixels[b+3]=255;
  }
- const texture=new T.DataTexture(pixels,width,height,T.RGBAFormat);
+ ctx.putImageData(image,0,0);
+ const texture=new T.CanvasTexture(atlas);
+ texture.flipY=false;
  const regions=new Uint16Array(count*3);
  for(let i=0;i<regions.length;i++)regions[i]=v.getUint16(4+i*2,true);
  texture.colorSpace=T.SRGBColorSpace;

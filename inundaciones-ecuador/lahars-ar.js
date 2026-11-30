@@ -1,5 +1,5 @@
-import {makeScene} from './lahars-ar-scene.js?v=mesa1';
-import {photo,roofAtlas} from './lahars-ar-imagery.js?v=mesa1';
+import {makeScene} from './lahars-ar-scene.js?v=valle1';
+import {photo,roofAtlas} from './lahars-ar-imagery.js?v=valle1';
 import {useXR,useMarker} from './lahars-ar-tracking.js?v=mesa1';
 import {showPortalQR} from './lahars-ar-share.js';
 
@@ -9,13 +9,12 @@ const parameters=new URLSearchParams(location.search);
 const valid=(id)=>[...$(id).options].some(option=>option.value===parameters.get(id));
 for(const id of ['scenario','sector'])if(valid(id))$(id).value=parameters.get(id);
 $('maximum').checked=parameters.get('all')==='1';
-$('buildings').checked=$('sector').value!=='valle';
 const stage=$('stage'), status=text=>{$('status').textContent=text;};
-const qualityPresets={low:[.85,4,600],medium:[1.2,2,2500],high:[1.65,1,7600]};
+const qualityPresets={low:[.85,4,1400],medium:[1.2,2,3600],high:[1.65,1,7600]};
 const scope=()=>({scenario:$('scenario').value,sector:$('sector').value});
 let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(50,Math.trunc(Number(parameters.get('t'))||0)));
 let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
-let analysisSequence=Promise.resolve(),photoRequest,roofRequest;
+let analysisSequence=Promise.resolve(),photoRequest,photoTask,roofRequest,buildingTask;
 const trace={};
 let appleURL,appleTask=0;
 const appleCompatible=$('openApple').relList?.supports?.('ar')||
@@ -81,11 +80,13 @@ async function updatePhoto(){
  view.setImagery(result);
  $('imageCredit').textContent=result.credits;$('imageCredit').hidden=false;
 }
-$('aerial').onchange=()=>void updatePhoto();
-function loadRoofs(token){
- if($('sector').value==='valle'||currentQuality()==='low'||navigator.connection?.saveData){view.setRoofAtlas(null);return;}
+$('aerial').onchange=()=>{photoTask=updatePhoto();};
+function getRoofs(){
  roofRequest??=load('roofs',{}).then(({result})=>roofAtlas(result)).catch(()=>{roofRequest=null;return null;});
- roofRequest.then(atlas=>{if(token===generation&&atlas)view.setRoofAtlas(atlas);});
+ return roofRequest;
+}
+function loadRoofs(token){
+ return getRoofs().then(atlas=>{if(token===generation&&atlas)view.setRoofAtlas(atlas);});
 }
 function currentQuality(){
  const q=$('quality').value;
@@ -174,7 +175,7 @@ async function prepareApple(){
  button.disabled=true;
  status('Preparando para el iPhone la vista del minuto mostrado…');
  try{
-  const {buildQuickLook}=await import('./lahars-ar-quicklook.js');
+  const [{buildQuickLook}]=await Promise.all([import('./lahars-ar-quicklook.js?v=valle1'),buildingTask,photoTask]);
   if(token!==appleTask)return;
   const blob=await buildQuickLook(view.quickLookSnapshot());
   if(token!==appleTask)return;
@@ -276,15 +277,16 @@ async function build(force=false){
   const {result,ms}=await shapeLoad;
   if(token!==generation||!$('buildings').checked)return;
   view.setBuildings(result,qualityPresets[currentQuality()][2],parameters.get('edificio'));
-  loadRoofs(token);
+  const roofs=loadRoofs(token);
   trace.buildingsMs=ms;
   trace.buildings=view.stats().buildings;
   updateExposure();
+  await roofs;
  }catch(error){
   if(token===generation){shapeLoad=null;status('Las construcciones no pudieron cargarse. El recorrido sigue disponible.');}
  }
 }
-$('buildings').onchange=()=>build();
+$('buildings').onchange=()=>{buildingTask=build();};
 function setupExposure(){
  const requested=$('scenario').value,proof=data.proof;
  if(!analysis)analysis=rpc('lahars-exposure-worker.js?v=1');
@@ -301,7 +303,7 @@ function setupExposure(){
 }
 $('theme').onchange=()=>{
  $('themeLegend').hidden=!$('theme').checked;
- if($('theme').checked){$('buildings').checked=true;void build();}
+ if($('theme').checked){$('buildings').checked=true;buildingTask=build();}
  else{revision++;view?.tint(null,null);$('stats').textContent='';updateExposure();}
 };
 async function updateExposure(){
@@ -374,19 +376,19 @@ async function reload(){
   const [pixels,stride]=qualityPresets[currentQuality()];
   view.setQuality(pixels,$('quality').value==='auto');
   view.setGrid(data.terrain,data.coords,stride);
-  void updatePhoto();
+  photoTask=updatePhoto();
   const streams=$('scenario').value==='both'?['Pita','Santa Clara']:[$('scenario').value==='pita'?'Pita':'Santa Clara'];
   Promise.all([timeline,bridges()]).then(([ref,crossings])=>{if(token===generation&&ref){view.references(ref,streams,crossings);view.showReferences($('labels').checked);}});
   $('play').disabled=false;
   trackingStarted=true;modeUI();
   if(mode==='3d')status(appleCompatible?'En iPhone puedes colocar este momento sobre una mesa o usar el marcador para reproducirlo.':'Vista 3D interactiva');
-  renderFrame();void build();
+  renderFrame();buildingTask=build();
   trace.initialMs=performance.now()-initial;
   if(parameters.has('diagnostico'))window.laharARMetrics=trace;
  }catch(error){if(token===generation)status(error.message+' Puedes regresar al visor Cesium.');}
 }
 $('scenario').onchange=reload;
-$('sector').onchange=()=>{$('buildings').checked=$('sector').value!=='valle';void reload();};
+$('sector').onchange=reload;
 $('quality').onchange=reload;
 try{
  view=makeScene(stage,showBuilding);

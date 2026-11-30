@@ -457,8 +457,7 @@ export function makeScene(stage,onPick){
   showReferences(value){if(lines)lines.visible=value;},
   stats(){return {triangles:renderer.info.render.triangles,span:reference?.span,buildings:shapeBySlot.size};},
   quickLookSnapshot(){
-   const buildings=[];
-   if(blocks?.visible)for(const row of Array.from(shapeBySlot.values()).slice(0,450))buildings.push(...meshFor(row));
+   const buildings=blocks?.visible?{geometry:blocks.geometry,slots,atlas:roofData?.texture.image}:null;
    return {terrain:ground.geometry,flow,reference,orthophoto:municipalImage,buildings};
   },
   capture(){
