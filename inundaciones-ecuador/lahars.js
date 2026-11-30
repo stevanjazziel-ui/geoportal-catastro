@@ -9,7 +9,7 @@
  const campusCenter=[-78.445069,-.315230];
  let meta,viewer,corners,terrain,regional,current,data,maxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,hydrologyLoad;
  let osmBuildings,supplementalBuildings,portraitBuilding,windowDetail;
- let exposure;
+ let exposure, pickedFlowCell=-1;
  let coverageLayer, reliefLayer, shadowLayer, referenceLayer, visualGrid, lidarReferences;
  let coverageUnavailable=false, guided=false, activeView=-1;
  const riverViews=[
@@ -340,6 +340,45 @@
   combinedGrid.remaining.forEach((id,i)=>{values[meta.cell_count+i]=other[id];});
   return values;
  }
+ function flowCellState(index,all){
+  if(!data)return null;
+  const n=meta.cell_count, offset=frame*2*n;
+  const local=index<n?index:-1;
+  const other=joint?(index<n?combinedGrid.matched[index]:combinedGrid.remaining[index-n]):-1;
+  const remoteOffset=joint?frame*2*secondary.n:0;
+  const left=local<0?0:all?maxima[local]:data[offset+local];
+  const right=other<0?0:all?secondary.maxima[other]:secondary.data[remoteOffset+other];
+  const useOther=right>left;
+  const depth=useOther?right:left;
+  const vertical=all?depth:useOther?secondary.data[remoteOffset+secondary.n+other]:
+   local<0?0:data[offset+n+local];
+  return {depth,vertical,color:flowColors[depthClass(depth)]};
+ }
+ function flowCellAt(lon,lat){
+  const cells=combinedGrid?.cells||corners;
+  for(let i=0;i<cells.length;i+=12){
+   let inside=false;
+   for(let j=0,k=9;j<12;k=j,j+=3){
+    const a=i+j,b=i+k;
+    if((cells[a+1]>lat)!==(cells[b+1]>lat)&&
+       lon<cells[a]+(cells[b]-cells[a])*(lat-cells[a+1])/(cells[b+1]-cells[a+1]))inside=!inside;
+   }
+   if(inside)return i/12;
+  }
+  return -1;
+ }
+ function updateFlowReading(){
+  if(pickedFlowCell<0)return;
+  const all=$('maximum').checked;
+  const state=flowCellState(pickedFlowCell,all);
+  const visible=Boolean(state)&&$('flow').checked;
+  const reading=$('picked');
+  reading.hidden=!visible;
+  if(!visible)return;
+  const time=all?'máximo de todo el recorrido':'minuto '+fmt(meta.times_s[frame]/60,1);
+  const text=state.depth===0?'Sin flujo simulado en este punto':fmt(state.depth/100)+' m de espesor del lahar';
+  reading.textContent=text+' · '+time;
+ }
  function flowBounds(){
   let west=Infinity,south=Infinity,east=-Infinity,north=-Infinity;
   const cells=combinedGrid?.cells||corners;
@@ -452,6 +491,7 @@
   if(guided)followCamera();
   draw();
   exposure?.time(frame,all);
+  updateFlowReading();
  }
  async function loadCase(){
   stop();
@@ -1195,20 +1235,7 @@
   exposure=window.LaharExposure?.attach({
    C,viewer,provider,elevation,hierarchy,scenario:joint?'both':archive?'santa':'pita',
    cells:()=>combinedGrid?.cells||corners,
-   cellState:index=>{
-    if(!data)return null;
-    const n=meta.cell_count, offset=frame*2*n, all=$('maximum').checked;
-    const local=index<n?index:-1;
-    const other=joint?(index<n?combinedGrid.matched[index]:combinedGrid.remaining[index-n]):-1;
-    const remoteOffset=joint?frame*2*secondary.n:0;
-    const left=local<0?0:all?maxima[local]:data[offset+local];
-    const right=other<0?0:all?secondary.maxima[other]:secondary.data[remoteOffset+other];
-    const useOther=right>left;
-    const depth=useOther?right:left;
-    const vertical=all?depth:useOther?secondary.data[remoteOffset+secondary.n+other]:
-     local<0?0:data[offset+n+local];
-    return {depth,vertical,color:flowColors[depthClass(depth)]};
-   }
+   cellState:index=>flowCellState(index,$('maximum').checked)
   });
   viewer.scene.globe.baseColor=C.Color.fromCssColorString('#59604f');
   gradeImagery(viewer.imageryLayers.get(0));
@@ -1264,13 +1291,14 @@
   $('time').max=meta.times_s.length-1;
   $('time').oninput=()=>{stop();frame=Number($('time').value);update();};
   $('maximum').onchange=()=>{stop();update();};
-  $('flow').onchange=draw;
+  $('flow').onchange=()=>{draw();updateFlowReading();};
   $('buildings').onchange=updateBuildingVisibility;
   $('buildingSource').onchange=updateBuildingVisibility;
   $('play').onclick=()=>{if(timer)stop();else play(false);};
   $('follow').onclick=()=>{if(guided)stop();else{stop();play(true);}};
   for(const [i,source] of (meta.setup.source_references||[meta.setup.source_reference]).entries()){viewer.entities.add({position:C.Cartesian3.fromDegrees(source.model_lon,source.model_lat,elevation(source.model_lon,source.model_lat)+8),point:{pixelSize:7,color:C.Color.ORANGE,outlineColor:C.Color.WHITE,outlineWidth:1},label:i===0&&!meta.adaptation?{text:'Entrada hipotética · río Pita',font:'12px sans-serif',pixelOffset:new C.Cartesian2(0,-20),showBackground:true}:undefined});}
   viewer.screenSpaceEventHandler.setInputAction(e=>{
+   pickedFlowCell=-1;
    const p=viewer.scene.pick(e.position);
    lidarReferences?.pick(p?.id);
    const osm=osmBuildings&&p?.primitive===osmBuildings;
@@ -1285,6 +1313,15 @@
     const tagged=p.getProperty('building:levels');
     const levels=/^[1-9]\d*$/.test(String(tagged))?Number(tagged):null;
     $('picked').textContent=floorLabel(levels,'osm')+(Number.isFinite(height)?' · '+fmt(height,1)+' m de altura estimada por Cesium.':'.');
+   }
+   else if(data&&$('flow').checked){
+    const ray=viewer.camera.getPickRay(e.position);
+    const ground=ray&&viewer.scene.globe.pick(ray,viewer.scene);
+    if(ground){
+     const location=C.Cartographic.fromCartesian(ground);
+     pickedFlowCell=flowCellAt(C.Math.toDegrees(location.longitude),C.Math.toDegrees(location.latitude));
+     updateFlowReading();
+    }
    }
   },C.ScreenSpaceEventType.LEFT_CLICK);
   await loadCase();
