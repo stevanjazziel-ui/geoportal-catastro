@@ -88,6 +88,95 @@ function addFlow(group,flow,ground,context){
   group.add(new T.Mesh(geo,material(tones[col])));
  }
 }
+function groundHeight(ground,reference){
+ const {side,step,span}=reference;
+ const dim=Math.ceil((side-1)/step)+1;
+ const xyz=ground.geometry.attributes.position;
+ const {min,max}=ground.geometry.boundingBox;
+ return (x,z)=>{
+  const u=T.MathUtils.clamp((x-min.x)/(max.x-min.x),0,1)*(side-1);
+  const v=T.MathUtils.clamp((z-min.z)/(max.z-min.z),0,1)*(side-1);
+  const column=Math.min(dim-2,Math.floor(u/step)),row=Math.min(dim-2,Math.floor(v/step));
+  const fx=(u-column*step)/Math.min(step,side-1-column*step);
+  const fz=(v-row*step)/Math.min(step,side-1-row*step);
+  const id=row*dim+column;
+  const nw=xyz.getY(id),ne=xyz.getY(id+1),sw=xyz.getY(id+dim),se=xyz.getY(id+dim+1);
+  const y=fx+fz<=1?nw+(ne-nw)*fx+(sw-nw)*fz:se+(sw-se)*(1-fx)+(ne-se)*(1-fz);
+  return y+1/span;
+ };
+}
+function addAdvance(group,flow,ground,reference,{times,values}){
+ const {positions,count,lookup}=flow.userData;
+ const groundY=groundHeight(ground,reference);
+ const phases=times.map(()=>null);
+ const clock=new Map(),palette=tones.map(material);
+ const envelope=times.length*2*count;
+ for(let cell=0;cell<count;cell++){
+  let arrival=0;
+  while(arrival<times.length&&values[arrival*2*count+cell]<5)arrival++;
+  if(arrival===times.length)continue;
+  const depth=values[envelope+cell];
+  const band=depth<50?0:depth<200?1:2;
+  const phase=phases[arrival]??(phases[arrival]=[]);
+  const bin=phase[band]??(phase[band]={points:[],faces:[],vertices:new Map()});
+  const corners=[];
+  for(let corner=0;corner<4;corner++){
+   const key=lookup[cell*4+corner];
+   let vertex=bin.vertices.get(key);
+   if(vertex===undefined){
+    vertex=bin.points.length/3;
+    const at=(cell*5+corner)*3,x=positions[at],z=positions[at+2];
+    bin.points.push(x,groundY(x,z),z);
+    bin.vertices.set(key,vertex);
+   }
+   corners.push(vertex);
+  }
+  const [a,b,c,d]=corners;
+  const x=(bin.points[b*3]-bin.points[a*3])*(bin.points[c*3+2]-bin.points[a*3+2]);
+  const z=(bin.points[b*3+2]-bin.points[a*3+2])*(bin.points[c*3]-bin.points[a*3]);
+  bin.faces.push(...(z>x?[a,b,c,a,c,d]:[a,c,b,a,d,c]));
+ }
+ for(const [frame,phase] of phases.entries()){
+  if(!phase)continue;
+  for(const [band,bin] of phase.entries()){
+   if(!bin)continue;
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(bin.points,3));
+   geometry.setIndex(bin.faces);geometry.computeVertexNormals();
+   const mesh=new T.Mesh(geometry,palette[band]);
+   group.add(mesh);
+   if(frame)clock.set(mesh.id,Math.round((times[frame]-times[0])/6));
+  }
+ }
+ return {clock,end:Math.round((times[times.length-1]-times[0])/6)+30,palette};
+}
+async function animatePackage(pack,{clock,end}){
+ const {unzipSync,zipSync,strFromU8,strToU8}=await import('three/addons/libs/fflate.module.js');
+ const files=unzipSync(pack),root='model.usda';
+ let replaced=0;
+ const stage=strFromU8(files[root]).replace('upAxis = "Y"',[
+  'upAxis = "Y"','startTimeCode = 0','endTimeCode = '+end,'timeCodesPerSecond = 30','autoPlay = false'
+ ].join('\n\t')).replace(/(def Xform "Object_(\d+)"[^{]*\{[^}]*?)xformOpOrder = \["xformOp:transform"\]/g,(whole,prefix,id)=>{
+  const tick=clock.get(Number(id));
+  if(tick===undefined)return whole;
+  replaced++;
+  // A tiny scale keeps the hidden mesh inside the tabletop bounds until arrival.
+  const hidden='(0.00001, 0.00001, 0.00001)';
+  const scale='float3 xformOp:scale.timeSamples = { 0: '+hidden+', '+(tick-1)+': '+hidden+', '+tick+': (1, 1, 1) }';
+  return prefix.replace('uniform token[] ',scale+'\n\tuniform token[] ')+'xformOpOrder = ["xformOp:scale", "xformOp:transform"]';
+ });
+ if(replaced!==clock.size)throw Error('No se pudo incluir el avance en el modelo USDZ.');
+ files[root]=strToU8(stage);
+ let offset=0;
+ for(const [filename,part] of Object.entries(files)){
+  const header=30+filename.length,withoutPadding=offset+header;
+  // Each USDZ entry must start at a 64 byte boundary. The extra field has a four-byte header.
+  const padding=(64-(withoutPadding+4)%64)%64;
+  files[filename]=[part,{extra:{12345:new Uint8Array(padding)}}];
+  offset=withoutPadding+4+padding+part.length;
+ }
+ return zipSync(files,{level:0});
+}
 function finishTexture(roof){
  const canvas=document.createElement('canvas');
  canvas.width=canvas.height=64;
@@ -141,7 +230,7 @@ function addBuildings(group,{geometry,slots,atlas}){
  }
  return maps;
 }
-export async function buildQuickLook({terrain,flow,reference,buildings,backdrop}){
+export async function buildQuickLook({terrain,flow,reference,buildings,backdrop,timeline}){
  const group=new T.Group(),surface=terrain.clone();
  const {textureCanvas,context}=groundMap(reference,backdrop);
  const texture=new T.CanvasTexture(textureCanvas);
@@ -149,7 +238,8 @@ export async function buildQuickLook({terrain,flow,reference,buildings,backdrop}
  const ground=new T.Mesh(surface,material(0xffffff));
  ground.geometry.computeBoundingBox();ground.material.map=texture;
  group.add(ground);
- if(flow)addFlow(group,flow,ground,context);
+ const animation=flow&&timeline?addAdvance(group,flow,ground,reference,timeline):null;
+ if(flow&&!animation)addFlow(group,flow,ground,context);
  if(backdrop){
   const credit='Contains modified Copernicus Sentinel data 2025';
   context.font='12px sans-serif';
@@ -163,9 +253,14 @@ export async function buildQuickLook({terrain,flow,reference,buildings,backdrop}
  group.updateMatrixWorld(true);
  try{
   const pack=await new USDZExporter().parse(group,{quickLookCompatible:true});
-  return new Blob([pack],{type:'model/vnd.usdz+zip'});
+  return new Blob([animation?await animatePackage(pack,animation):pack],{type:'model/vnd.usdz+zip'});
  }finally{
-  group.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
+  const materials=new Set(animation?.palette);
+  group.traverse(object=>{
+   object.geometry?.dispose();
+   if(object.material)materials.add(object.material);
+  });
+  for(const finish of materials)finish.dispose();
   texture.dispose();
   for(const map of buildingMaps)map.dispose();
  }

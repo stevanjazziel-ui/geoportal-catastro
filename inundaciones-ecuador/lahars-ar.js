@@ -183,20 +183,21 @@ async function prepareApple(){
  stop();clearApple();
  const token=appleTask,button=$('prepareApple');
  button.disabled=true;
- const fullExtent=$('appleView').value==='extent';
+ const appleView=$('appleView').value;
  status('Preparando la maqueta para el iPhone…');
  try{
-  const [{buildQuickLook,loadBackdrop}]=await Promise.all([import('./lahars-ar-quicklook.js?v=iphone-valle'),buildingTask]);
+  const [{buildQuickLook,loadBackdrop}]=await Promise.all([import('./lahars-ar-quicklook.js?v=iphone-play'),buildingTask]);
   if(token!==appleTask)return;
   const backdrop=await loadBackdrop();
   if(token!==appleTask)return;
   const current=$('maximum').checked?data.times.length:frame;
-  const exported=fullExtent?data.times.length:frame;
+  const timeline=appleView==='play'?{values:data.values,times:data.times}:null;
+  const exported=timeline?current:appleView==='extent'?data.times.length:frame;
   const opacity=Number($('opacity').value)/100;
   let exportTask;
   try{
    if(exported!==current)view.renderFlow(data.values,exported,opacity);
-   exportTask=buildQuickLook({...view.quickLookSnapshot(),backdrop});
+   exportTask=buildQuickLook({...view.quickLookSnapshot(),backdrop,timeline});
   }finally{
    if(exported!==current)view.renderFlow(data.values,current,opacity);
   }
@@ -206,8 +207,11 @@ async function prepareApple(){
   $('openApple').href=appleURL;
   $('openApple').hidden=false;
   button.hidden=true;
-  const moment=fullExtent?'Todo el recorrido':fmt(data.times[frame]/60)+' min';
-  status('Toca «Abrir maqueta en la mesa». Vista fija · '+moment+'.');
+  if(timeline)status('Abre la maqueta y toca ▶ en el reproductor del iPhone.');
+  else{
+   const moment=appleView==='extent'?'Todo el recorrido':fmt(data.times[frame]/60)+' min';
+   status('Toca «Abrir maqueta en la mesa». Vista fija · '+moment+'.');
+  }
  }catch(error){
   if(token===appleTask)status('Safari no pudo preparar la vista de mesa. Puedes usar el marcador para reproducir el recorrido.');
  }finally{button.disabled=false;modeUI();}
@@ -435,7 +439,7 @@ async function reload(){
   Promise.all([timeline,bridges()]).then(([ref,crossings])=>{if(token===generation&&ref){view.references(ref,streams,crossings);view.showReferences($('labels').checked);}});
   $('play').disabled=false;
   trackingStarted=true;modeUI();
-  if(mode==='3d')status(appleCompatible?'En iPhone puedes ver todo el recorrido sobre una mesa o reproducirlo con el marcador.':'Vista 3D interactiva');
+  if(mode==='3d')status(appleCompatible?'En iPhone puedes reproducir el avance sobre una mesa o usar el marcador.':'Vista 3D interactiva');
   renderFrame();buildingTask=build();
   trace.initialMs=performance.now()-initial;
   if(parameters.has('diagnostico'))window.laharARMetrics=trace;
