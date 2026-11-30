@@ -16,6 +16,9 @@
    <label>Escenario<select id="scenario"><option value="both">Ambos ríos</option><option value="pita">Pita</option><option value="santa">Santa Clara</option></select></label>
    <label>Sector<select id="sector"><option value="valle">Valle completo</option><option value="espe">Sangolquí y ESPE</option><option value="rafael">San Rafael y San Luis</option><option value="caldera">La Caldera</option></select></label>
   </div>
+  <div class="choices" id="appleViewRow" hidden>
+   <label>Vista de mesa en iPhone<select id="appleView"><option value="extent">Todo el recorrido</option><option value="minute">Minuto seleccionado</option></select></label>
+  </div>
   <div class="clock"><button id="play" aria-label="Reproducir" disabled>▶</button><button id="restart" aria-label="Reiniciar">↺</button><label><output id="minute">0 min</output><input id="time" type="range" min="0" max="50" value="0" disabled aria-label="Minutos simulados"></label></div>
   <div class="choices">
    <label class="check"><input id="maximum" type="checkbox"> Todo el recorrido</label>
@@ -41,4 +44,4 @@
  </section>
 </main>
 <dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
-<script src="lahars-ar-bootstrap.js?v=1" id="arBootstrap" data-entry="lahars-ar.js?v=20261130-compatibilidad"></script></body></html>
+<script src="lahars-ar-bootstrap.js?v=1" id="arBootstrap" data-entry="lahars-ar.js?v=20261130-iphone-valle"></script></body></html>

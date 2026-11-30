@@ -2,6 +2,21 @@ import * as T from 'three';
 import {USDZExporter} from 'three/addons/exporters/USDZExporter.js';
 
 const tones=[0xffd47b,0xf2964c,0xb9502e].map(hex=>new T.Color(hex));
+const valleyBounds=[-78.54376983642578,-0.7159354090690613,-78.24987030029297,-0.23749671876430511];
+export function loadBackdrop(){
+ return new Promise(resolve=>{
+  const image=new Image();
+  const done=result=>{
+   clearTimeout(timer);
+   image.onload=image.onerror=null;
+   resolve(result);
+  };
+  const timer=setTimeout(()=>done(null),7000);
+  image.onload=()=>done(image);
+  image.onerror=()=>done(null);
+  image.src=new URL('./ar-sentinel-valle.webp?v=20261130',import.meta.url).href;
+ });
+}
 const material=color=>new T.MeshStandardMaterial({color,roughness:.92});
 function classify(rgb,at){
  let best=0,minimum=Infinity;
@@ -11,7 +26,7 @@ function classify(rgb,at){
  }
  return best;
 }
-function groundMap(reference){
+function groundMap(reference,backdrop){
  const {z,side}=reference;
  const textureCanvas=document.createElement('canvas');
  textureCanvas.width=textureCanvas.height=768;
@@ -28,6 +43,13 @@ function groundMap(reference){
  }
  ctx.putImageData(raster,0,0);
  context.drawImage(shade,0,0,768,768);
+ if(backdrop){
+  const [west,south,east,north]=reference.bbox;
+  const [baseWest,baseSouth,baseEast,baseNorth]=valleyBounds;
+  const scaleX=768/(east-west),scaleY=768/(north-south);
+  context.drawImage(backdrop,(baseWest-west)*scaleX,(north-baseNorth)*scaleY,
+   (baseEast-baseWest)*scaleX,(baseNorth-baseSouth)*scaleY);
+ }
  return {textureCanvas,context};
 }
 function addFlow(group,flow,ground,context){
@@ -119,15 +141,23 @@ function addBuildings(group,{geometry,slots,atlas}){
  }
  return maps;
 }
-export async function buildQuickLook({terrain,flow,reference,buildings}){
+export async function buildQuickLook({terrain,flow,reference,buildings,backdrop}){
  const group=new T.Group(),surface=terrain.clone();
- const {textureCanvas,context}=groundMap(reference);
+ const {textureCanvas,context}=groundMap(reference,backdrop);
  const texture=new T.CanvasTexture(textureCanvas);
  texture.colorSpace=T.SRGBColorSpace;
  const ground=new T.Mesh(surface,material(0xffffff));
  ground.geometry.computeBoundingBox();ground.material.map=texture;
  group.add(ground);
  if(flow)addFlow(group,flow,ground,context);
+ if(backdrop){
+  const credit='Contains modified Copernicus Sentinel data 2025';
+  context.font='12px sans-serif';
+  context.fillStyle='#252e28';
+  context.fillRect(0,746,context.measureText(credit).width+16,22);
+  context.fillStyle='#fff';
+  context.fillText(credit,8,761);
+ }
  const buildingMaps=buildings?addBuildings(group,buildings):[];
  group.scale.setScalar(.48);
  group.updateMatrixWorld(true);
