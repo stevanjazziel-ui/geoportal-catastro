@@ -23,7 +23,7 @@ export function makeScene(stage,onPick){
  sun.position.set(-3,8,5);scene.add(sun);
  const ray=new T.Raycaster(), pointer=new T.Vector2();
  let reference,ground,flow,blocks,selected,intersection,lines;
- let groundTexture,groundColors,shadeColors,roofData,imageCredit='';
+ let groundTexture,groundColors,shadeColors,roofData,municipalImage,imageCredit='';
  let renderScale=1.3,angle=0,quality=1,adaptive=false,markers,spatial=null,rootMode='3d';
  let shapeBySlot=new Map(),slots;
  const paint={value:1};
@@ -40,7 +40,7 @@ export function makeScene(stage,onPick){
  function drop(node){
   if(!node)return;
   node.removeFromParent();
-  if(node===ground){groundTexture?.dispose();groundTexture=null;imageCredit='';}
+  if(node===ground){groundTexture?.dispose();groundTexture=null;municipalImage=null;imageCredit='';}
   node.traverse(object=>{
    object.geometry?.dispose();
    object.material?.map?.dispose();
@@ -257,7 +257,7 @@ export function makeScene(stage,onPick){
  }
  function setImagery(value){
   groundTexture?.dispose();
-  groundTexture=value?.texture??null;imageCredit=value?.credits??'';
+  groundTexture=value?.texture??null;municipalImage=value?.municipalImage??null;imageCredit=value?.credits??'';
   if(!ground)return;
   ground.material.dispose();
   ground.material=groundTexture?new T.MeshBasicMaterial({vertexColors:true,map:groundTexture}):new T.MeshLambertMaterial({vertexColors:true});
@@ -456,6 +456,11 @@ export function makeScene(stage,onPick){
   showBuildings(value){if(blocks)blocks.visible=value;if(selected)selected.visible=value;if(intersection)intersection.visible=value;},
   showReferences(value){if(lines)lines.visible=value;},
   stats(){return {triangles:renderer.info.render.triangles,span:reference?.span,buildings:shapeBySlot.size};},
+  quickLookSnapshot(){
+   const buildings=[];
+   if(blocks?.visible)for(const row of Array.from(shapeBySlot.values()).slice(0,450))buildings.push(...meshFor(row));
+   return {terrain:ground.geometry,flow,reference,orthophoto:municipalImage,buildings};
+  },
   capture(){
    renderer.render(scene,view());
    const video=stage.querySelector('video');

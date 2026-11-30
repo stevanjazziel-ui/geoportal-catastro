@@ -1,6 +1,6 @@
-import {makeScene} from './lahars-ar-scene.js?v=relieve2';
-import {photo,roofAtlas} from './lahars-ar-imagery.js';
-import {useXR,useMarker} from './lahars-ar-tracking.js?v=giro1';
+import {makeScene} from './lahars-ar-scene.js?v=mesa1';
+import {photo,roofAtlas} from './lahars-ar-imagery.js?v=mesa1';
+import {useXR,useMarker} from './lahars-ar-tracking.js?v=mesa1';
 import {showPortalQR} from './lahars-ar-share.js';
 
 const $=id=>document.getElementById(id);
@@ -17,6 +17,10 @@ let view,data,mode='3d',active,trackingStarted=false,frame=Math.max(0,Math.min(5
 let generation=0,playback,shapeLoad,selectedSlot,analysis,exposureColor,exposureConfig,revision=0,quality='medium';
 let analysisSequence=Promise.resolve(),photoRequest,roofRequest;
 const trace={};
+let appleURL,appleTask=0;
+const appleCompatible=$('openApple').relList?.supports?.('ar')||
+ /iPhone|iPad|iPod/.test(navigator.userAgent)||
+ (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const initial=performance.now();
 function endpoint(){
  const url=new URL('lahars.html',location.href);
@@ -90,6 +94,7 @@ function currentQuality(){
 if((navigator.deviceMemory??4)<=4||innerWidth<500)quality='low';
 function renderFrame(){
  if(!data)return;
+ clearApple();
  $('time').value=frame;
  $('minute').textContent=$('maximum').checked?'Todo el recorrido':fmt(data.times[frame]/60)+' min';
  $('time').disabled=$('maximum').checked;
@@ -153,8 +158,39 @@ stage.addEventListener('lostpointercapture',event=>{if(event.target===stage)rele
 function position(){
  view.representation(Number($('scale').value),Number($('rotation').value)*Math.PI/180);
 }
+function clearApple(){
+ appleTask++;
+ if(appleURL){URL.revokeObjectURL(appleURL);appleURL=null;$('openApple').removeAttribute('href');}
+ $('openApple').hidden=true;
+ $('prepareApple').hidden=mode!=='3d'||!appleCompatible;
+}
+async function prepareApple(){
+ if(!data||!view){
+  status('La maqueta todavía se está cargando. Espera a que aparezca el terreno y vuelve a pulsar.');
+  return;
+ }
+ stop();clearApple();
+ const token=appleTask,button=$('prepareApple');
+ button.disabled=true;
+ status('Preparando para el iPhone la vista del minuto mostrado…');
+ try{
+  const {buildQuickLook}=await import('./lahars-ar-quicklook.js');
+  if(token!==appleTask)return;
+  const blob=await buildQuickLook(view.quickLookSnapshot());
+  if(token!==appleTask)return;
+  appleURL=URL.createObjectURL(blob);
+  $('openApple').href=appleURL;
+  $('openApple').hidden=false;
+  button.hidden=true;
+  status('Toca «Abrir maqueta en la mesa». El iPhone mostrará una vista fija del momento elegido.');
+ }catch(error){
+  if(token===appleTask)status('Safari no pudo preparar la vista de mesa. Puedes usar el marcador para reproducir el recorrido.');
+ }finally{button.disabled=false;modeUI();}
+}
 function modeUI(){
  $('startXR').hidden=mode!=='3d'||!trackingStarted||!hasXR;
+ $('prepareApple').hidden=mode!=='3d'||!appleCompatible||Boolean(appleURL);
+ $('openApple').hidden=mode!=='3d'||!appleURL;
  $('startMarker').hidden=$('printMarker').hidden=mode!=='3d';
  $('exitAR').hidden=mode==='3d';
  $('reposition').hidden=mode!=='xr';
@@ -167,6 +203,21 @@ navigator.xr?.isSessionSupported('immersive-ar').then(result=>{hasXR=result;mode
 function returned(){
  active=null;mode='3d';zoomPoints.clear();pinch=null;suppressUntil=0;
  document.body.classList.remove('xr');modeUI();status('Vista 3D interactiva');
+}
+function trackingMessage(error,requested){
+ if(error.name==='NotAllowedError'||error.name==='SecurityError'){
+  return requested==='xr'?'La cámara o la realidad aumentada están bloqueadas. Abre el enlace en Chrome y revisa los permisos del sitio.':
+   'Permite la cámara en los ajustes de este sitio y vuelve a pulsar «Usar marcador».';
+ }
+ if(requested==='xr'){
+  if(error.name==='InvalidStateError')return 'Hay otra sesión de realidad aumentada activa. Ciérrala y vuelve a intentar.';
+  if(error.stage==='surface')return 'El navegador abrió la cámara, pero no activó la detección de superficies. Puedes usar el marcador.';
+  if(error.stage==='graphics')return 'El teléfono no pudo preparar la vista de mesa. Prueba calidad Baja o usa el marcador.';
+  return 'El navegador no pudo iniciar la vista de mesa. En Android, comprueba Chrome y Servicios de Google Play para RA. También puedes usar el marcador.';
+ }
+ if(error.name==='NotFoundError')return 'No se encontró una cámara en este dispositivo. La vista 3D sigue disponible.';
+ if(error.name==='NotReadableError'||error.name==='AbortError')return 'La cámara está ocupada o no responde. Cierra las apps que la usan y vuelve a intentar.';
+ return 'No se pudo iniciar el seguimiento del marcador. La vista 3D sigue disponible.';
 }
 async function startMode(requested){
  if(active)return;
@@ -189,12 +240,14 @@ async function startMode(requested){
   mode=requested;
   document.body.classList.toggle('xr',mode==='xr');
   modeUI();position();
- }catch(error){returned();status(error.name==='NotAllowedError'?'La cámara está bloqueada. Permite su uso en los ajustes de este sitio y vuelve a pulsar «Usar marcador».':
-   error.name==='NotFoundError'?'No se encontró una cámara en este dispositivo. Puedes explorar la maqueta en 3D.':
-   'No se pudo iniciar el seguimiento. Puedes probar otro modo o seguir en 3D.');}
+ }catch(error){
+  console.warn('No se inició la modalidad AR',requested,error.name,error.stage);
+  returned();status(trackingMessage(error,requested));
+ }
  finally{$('startXR').disabled=$('startMarker').disabled=false;}
 }
 $('startXR').onclick=()=>startMode('xr');
+$('prepareApple').onclick=prepareApple;
 $('startMarker').onclick=()=>startMode('marker');
 $('exitAR').onclick=()=>active?.end();
 $('reposition').onclick=()=>active?.relocate?.();
@@ -307,7 +360,7 @@ async function reload(){
  $('back').href=endpoint();
  $('closeCard').click();
  revision++;shapeLoad=exposureConfig=null;
- photoRequest?.abort();$('imageCredit').hidden=true;
+ photoRequest?.abort();$('imageCredit').hidden=true;clearApple();
  data=null;
  status('Cargando el terreno y los resultados…');
  try{
@@ -326,7 +379,7 @@ async function reload(){
   Promise.all([timeline,bridges()]).then(([ref,crossings])=>{if(token===generation&&ref){view.references(ref,streams,crossings);view.showReferences($('labels').checked);}});
   $('play').disabled=false;
   trackingStarted=true;modeUI();
-  if(mode==='3d')status('Vista 3D interactiva');
+  if(mode==='3d')status(appleCompatible?'En iPhone puedes colocar este momento sobre una mesa o usar el marcador para reproducirlo.':'Vista 3D interactiva');
   renderFrame();void build();
   trace.initialMs=performance.now()-initial;
   if(parameters.has('diagnostico'))window.laharARMetrics=trace;

@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lahares de Sangolquí · Realidad aumentada</title>
-<link rel="stylesheet" href="lahars-ar.css?v=20261130-zoom">
+<link rel="stylesheet" href="lahars-ar.css?v=20261130-mesa">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head><body>
 <header><a id="back" href="lahars.html?vista=conjunta">← Volver al simulador</a><strong>Sangolquí</strong><button id="share">Compartir</button></header>
 <main id="overlay">
  <section id="stage" aria-label="Maqueta territorial">
   <div id="status" role="status">Preparando la maqueta 3D…</div>
-  <div id="arMode"><button id="startXR" hidden>Colocar sobre una mesa</button><button id="startMarker" type="button">Usar marcador</button><a id="printMarker" href="ar-marcador.pdf" download>Imprimir marcador</a><button id="exitAR" hidden>Volver a 3D</button><button id="reposition" hidden>Reubicar</button></div>
+  <div id="arMode"><button id="startXR" hidden>Colocar sobre una mesa</button><button id="prepareApple" hidden>Colocar sobre una mesa</button><a id="openApple" rel="ar" download="lahares-sangolqui.usdz" aria-label="Abrir maqueta en la mesa" hidden><img alt="" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath fill=%27none%27 stroke=%27%23243a34%27 stroke-width=%272%27 d=%27M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10%27/%3E%3C/svg%3E"></a><button id="startMarker" type="button">Usar marcador</button><a id="printMarker" href="ar-marcador.pdf" download>Imprimir marcador</a><button id="exitAR" hidden>Volver a 3D</button><button id="reposition" hidden>Reubicar</button></div>
   <button id="reset" class="map-button">Centrar</button><a id="imageCredit" href="lahars-ar-metodo.html#imagenes" hidden></a>
  </section>
  <section id="controls" aria-label="Controles del escenario">
@@ -41,4 +41,4 @@
  </section>
 </main>
 <dialog id="qrDialog"><button id="closeQR" aria-label="Cerrar">×</button><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir este escenario</a></p></dialog>
-<script type="module" src="lahars-ar.js?v=20261130-giro"></script></body></html>
+<script type="module" src="lahars-ar.js?v=20261130-mesa"></script></body></html>

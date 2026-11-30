@@ -1,0 +1,94 @@
+import * as T from 'three';
+import {USDZExporter} from 'three/addons/exporters/USDZExporter.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
+const tones=[0xffd47b,0xf2964c,0xb9502e].map(hex=>new T.Color(hex));
+const material=color=>new T.MeshStandardMaterial({color,roughness:.92});
+function classify(rgb,at){
+ let best=0,minimum=Infinity;
+ for(let i=0;i<tones.length;i++){
+  const color=tones[i],d=(rgb[at]-color.r)**2+(rgb[at+1]-color.g)**2+(rgb[at+2]-color.b)**2;
+  if(d<minimum){minimum=d;best=i;}
+ }
+ return best;
+}
+function groundMap(reference,orthophoto){
+ const {z,side}=reference;
+ const textureCanvas=document.createElement('canvas');
+ textureCanvas.width=textureCanvas.height=768;
+ const context=textureCanvas.getContext('2d');
+ const shade=document.createElement('canvas');
+ shade.width=shade.height=side;
+ const ctx=shade.getContext('2d'),raster=ctx.createImageData(side,side),pixels=raster.data;
+ for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+  const i=y*side+x,at=i*4;
+  const light=T.MathUtils.clamp((z[i]-z[y*side+Math.max(0,x-1)])/210,-.26,.27);
+  const high=T.MathUtils.clamp((z[i]/10-2400)/3300,0,1);
+  pixels[at]=118+high*82+light*92;pixels[at+1]=129+high*55+light*91;
+  pixels[at+2]=88+high*80+light*85;pixels[at+3]=255;
+ }
+ ctx.putImageData(raster,0,0);
+ context.drawImage(shade,0,0,768,768);
+ if(orthophoto)context.drawImage(orthophoto,0,0,768,768);
+ return {textureCanvas,context};
+}
+function addFlow(group,flow,ground,context){
+ const {positions,rgb,edges}=flow.userData,count=flow.geometry.drawRange.count;
+ if(count===0)return;
+ const color=tones.map(t=>t.getStyle());
+ const withHeight=count<=12000*12;
+ const verts=[[],[],[]],triangles=[[],[],[]],bounds=ground.geometry.boundingBox;
+ const dX=bounds.max.x-bounds.min.x,dZ=bounds.max.z-bounds.min.z;
+ for(let i=0;i<count;i+=12){
+  const first=edges[i],band=classify(rgb,(first+4)*3);
+  if(withHeight){
+   const base=verts[band].length/3;
+   for(let j=0;j<15;j++)verts[band].push(positions[first*3+j]);
+   for(let j=0;j<12;j+=3){
+    const a=edges[i+j],b=edges[i+j+1],c=edges[i+j+2];
+    const dx=positions[b*3]-positions[a*3],dz=positions[b*3+2]-positions[a*3+2];
+    const upward=dz*(positions[c*3]-positions[a*3])>=dx*(positions[c*3+2]-positions[a*3+2]);
+    triangles[band].push(base+a-first,base+(upward?b:c)-first,base+(upward?c:b)-first);
+   }
+  }else{
+   context.fillStyle=color[band];
+   context.beginPath();
+   for(let j=0;j<4;j++){
+    const a=(first+j)*3, x=(positions[a]-bounds.min.x)/dX*768,y=(positions[a+2]-bounds.min.z)/dZ*768;
+    if(j)context.lineTo(x,y);else context.moveTo(x,y);
+   }
+   context.fill();
+  }
+ }
+ if(withHeight)for(let col=0;col<3;col++){
+  if(!verts[col].length)continue;
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(verts[col],3));
+  geo.setIndex(triangles[col]);geo.computeVertexNormals();
+  group.add(new T.Mesh(geo,material(tones[col])));
+ }
+}
+export async function buildQuickLook({terrain,flow,reference,orthophoto,buildings}){
+ const group=new T.Group(),surface=terrain.clone();
+ const {textureCanvas,context}=groundMap(reference,orthophoto);
+ const texture=new T.CanvasTexture(textureCanvas);
+ texture.colorSpace=T.SRGBColorSpace;
+ const ground=new T.Mesh(surface,material(0xffffff));
+ ground.geometry.computeBoundingBox();ground.material.map=texture;
+ group.add(ground);
+ if(flow)addFlow(group,flow,ground,context);
+ if(buildings.length){
+  const geo=mergeGeometries(buildings);
+  buildings.forEach(part=>part.dispose());
+  if(geo)group.add(new T.Mesh(geo,material(0xbab4a2)));
+ }
+ group.scale.setScalar(.48);
+ group.updateMatrixWorld(true);
+ try{
+  const pack=await new USDZExporter().parse(group,{quickLookCompatible:true});
+  return new Blob([pack],{type:'model/vnd.usdz+zip'});
+ }finally{
+  group.traverse(object=>{object.geometry?.dispose();object.material?.dispose();});
+  texture.dispose();
+ }
+}

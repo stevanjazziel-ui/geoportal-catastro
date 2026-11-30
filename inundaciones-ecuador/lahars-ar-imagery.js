@@ -47,7 +47,7 @@ export async function photo(bbox,sector,size,sourceSignal){
  texture.colorSpace=T.SRGBColorSpace;
  texture.anisotropy=4;
  const credits=[local?'Ortofoto GAD Rumiñahui':null,base?'Imagen © Esri y proveedores':null].filter(Boolean).join(' · ');
- return {texture,credits};
+ return {texture,credits,municipalImage:local};
 }
 
 export async function roofAtlas(packed){

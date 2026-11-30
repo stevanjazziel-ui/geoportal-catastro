@@ -1,10 +1,16 @@
 import * as T from 'three';
 
+function xrFailure(error,stage){
+ return Object.assign(new Error(error.message,{cause:error}),{name:error.name,stage});
+}
 export async function useXR(view,overlay,events){
- const session=await navigator.xr.requestSession('immersive-ar',{
-  requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay','anchors'],domOverlay:{root:overlay}
- });
- let source,placed=false,latest=null,spaceAnchor=null,ticket=0;
+ let session;
+ try{
+  session=await navigator.xr.requestSession('immersive-ar',{
+   requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay','anchors'],domOverlay:{root:overlay}
+  });
+ }catch(error){throw xrFailure(error,'session');}
+ let phase='surface',source,placed=false,latest=null,spaceAnchor=null,ticket=0;
  let reticle;
  function blockGesture(event){
   if(events.zoomGesture()||event.target.closest('button,input,select,a,details'))event.preventDefault();
@@ -18,6 +24,8 @@ export async function useXR(view,overlay,events){
  try{
   const space=await session.requestReferenceSpace('local');
   source=await session.requestHitTestSource({space:await session.requestReferenceSpace('viewer')});
+  phase='graphics';
+  view.renderer.xr.setFramebufferScaleFactor(.75);
   await view.renderer.xr.setSession(session);
   const model=view.setMode('xr');
   reticle=new T.Mesh(new T.RingGeometry(.045,.06,32).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0x33dbb4,side:T.DoubleSide}));
@@ -59,7 +67,7 @@ export async function useXR(view,overlay,events){
   });
   overlay.addEventListener('beforexrselect',blockGesture);
   return {end:()=>session.end(),relocate};
- }catch(error){await session.end().catch(()=>{});throw error;}
+ }catch(error){await session.end().catch(()=>{});throw xrFailure(error,phase);}
 }
 
 export async function useMarker(view,stage,events){
