@@ -74,7 +74,6 @@ window.LaharPopulation=(()=>{
   let roadLayer,renderedRoads,roadsOpacity;
   let requestData,data,current,active=false,frame=0,lastMaximum=false,generation=0;
   let mode='instant',scopedUnits=[],selected=null,band=null,buildingClass=null;
-  let currentBuilding=-1;
   const query=new URLSearchParams(location.search);
   const requestedMode=query.get('modo');
   const desiredLayer=query.get('capa');
@@ -562,18 +561,6 @@ window.LaharPopulation=(()=>{
     selectUnit(unit,false);
     return true;
    },
-   async building(slot){
-    currentBuilding=slot;
-    for(const id of ['buildingCensusCode','buildingCensusUse','buildingCensusFloors','buildingCensusResidents','buildingCensusMethod'])$(id).textContent='—';
-    let row;
-    try{row=await (await initial())('building',{slot});}catch{}
-    if(slot!==currentBuilding)return;
-    $('buildingCensusCode').textContent=row?.census.join(', ')||'No disponible';
-    $('buildingCensusUse').textContent=row?.use||'No disponible';
-    $('buildingCensusFloors').textContent=n(row?.floors);
-    $('buildingCensusResidents').textContent=n(row?.inhabitants,1)+(row?.partial?' (parcial)':'');
-    $('buildingCensusMethod').textContent=row?.inhabitants!=null?'Área de huella residencial por pisos':'Sin estimación individual';
-   }
   };
  }
  return {attach};

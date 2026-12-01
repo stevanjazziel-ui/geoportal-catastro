@@ -1406,7 +1406,7 @@
    C,viewer,provider,elevation,hierarchy,scenario:joint?'both':archive?'santa':'pita',
    cells:()=>combinedGrid?.cells||corners,
    cellState:index=>flowCellState(index,$('maximum').checked),
-   onSelected:slot=>{population?.openBuilding();void population?.building(slot);}
+   onSelected:()=>population?.openBuilding()
   });
   const profile=$('graphicProfile');
   try{
