@@ -9,8 +9,10 @@
  const campusCenter=[-78.445069,-.315230];
  let meta,viewer,corners,terrain,regional,current,data,maxima,verticalMaxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,hydrologyLoad;
  let osmBuildings,supplementalBuildings,portraitBuilding,windowDetail;
- let exposure, pickedFlowCell=-1, flowGauge, pickedFlowLocation;
+ let exposure,population,graphicSettings, pickedFlowCell=-1, flowGauge, pickedFlowLocation;
  let coverageLayer, reliefLayer, shadowLayer, referenceLayer, visualGrid, lidarReferences;
+ let materialDetail,materialRequest,depositLayer,depositFrame=-1;
+ const depositColors=[[190,163,118,162],[164,124,86,182],[134,93,67,205]];
  let coverageUnavailable=false, guided=false, activeView=-1;
  const riverViews=[
   {name:'Pita',button:'pita',reference:'pitaReference',color:'#9ae8ec',entities:[]},
@@ -35,14 +37,36 @@
    if(layer)viewer.imageryLayers.raiseToTop(layer);
   }
   lidarReferences?.raiseRelief();
-  for(const layer of [referenceLayer,coverageLayer]){
+  for(const layer of [referenceLayer,depositLayer,coverageLayer]){
    if(layer)viewer.imageryLayers.raiseToTop(layer);
   }
  }
+ const profiles={
+  low:{scale:.78,msaa:1,error:3.5,cache:90,buildings:20},
+  medium:{scale:1,msaa:2,error:2.5,cache:145,buildings:14},
+  high:{scale:1.16,msaa:4,error:1.8,cache:195,buildings:10},
+  ultra:{scale:1.33,msaa:4,error:1.35,cache:250,buildings:7}
+ };
+ function applyGraphics(){
+  const select=$('graphicProfile');
+  const chosen=select.value==='auto'?(matchMedia('(pointer:coarse)').matches||(navigator.deviceMemory??8)<6?'low':'high'):select.value;
+  graphicSettings=profiles[chosen];
+  const scene=viewer.scene;
+  viewer.resolutionScale=graphicSettings.scale;
+  scene.msaaSamples=graphicSettings.msaa;
+  scene.postProcessStages.fxaa.enabled=chosen!=='low';
+  scene.globe.maximumScreenSpaceError=graphicSettings.error;
+  scene.globe.tileCacheSize=graphicSettings.cache;
+  if(osmBuildings)osmBuildings.maximumScreenSpaceError=graphicSettings.buildings;
+  if(data&&graphicSettings.scale>1)void loadMaterialDetail();
+  try{localStorage.setItem('laharGrafica',select.value);}catch{}
+  scene.requestRender();
+ }
  function gradeImagery(layer){
-  layer.saturation=.94;
-  layer.contrast=1.045;
+  layer.saturation=.99;
+  layer.contrast=1.085;
   layer.brightness=1.025;
+  layer.gamma=1.04;
  }
  function addVisualSurface({canvas,bbox}){
   const provider=LaharVisual.canvasProvider(C,canvas,C.Rectangle.fromDegrees(...bbox));
@@ -363,7 +387,7 @@
   const depth=useOther?right:left;
   const vertical=useOther?(all?secondary.verticalMaxima[other]:secondary.data[remoteOffset+secondary.n+other]):
    local<0?0:(all?verticalMaxima[local]:data[offset+n+local]);
-  return {depth,vertical,color:flowColors[depthClass(depth)]};
+  return {depth,vertical,useOther,color:flowColors[depthClass(depth)]};
  }
  function flowCellAt(lon,lat){
   const cells=combinedGrid?.cells||corners;
@@ -434,17 +458,74 @@
    coverageUnavailable=true;
   }
  }
+ async function loadMaterialDetail(){
+  if(materialRequest)return materialRequest;
+  materialRequest=(async()=>{
+   const response=await fetch(root+'acabado-lahar-v1.json?v=1');
+   if(!response.ok)throw Error('Detalle de sedimentos temporalmente no disponible.');
+   const index=await response.json();
+   const keys=joint?['pita','santa']:[archive?'santa':'pita'];
+   const proofs=[{geometry:meta.geometry.sha256,depth:current.sha256},secondary?.proof];
+   const fields=await Promise.all(keys.map(async(key,i)=>{
+    const info=index[key],proof=proofs[i];
+    if(!info||info.geometry!==proof.geometry||info.depth!==proof.depth||info.steps!==meta.times_s.length)
+     throw Error('Las texturas físicas corresponden a otra corrida.');
+    const values=await compressed({...info,url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+info.file},Uint8Array);
+    if(values.length!==info.steps*2*info.cells)throw Error('Detalle de sedimentos incompleto.');
+    return {values,n:info.cells};
+   }));
+   materialDetail=fields;
+   $('depositStatus').textContent='';
+   draw();
+  })().catch(error=>{
+   if($('deposits').checked)$('depositStatus').textContent=error.message;
+   materialRequest=null;
+  });
+  return materialRequest;
+ }
+ function materialByte(run,index,isDeposit){
+  const block=materialDetail?.[run];
+  return index<0||!block?0:block.values[(frame*2+Number(isDeposit))*block.n+index];
+ }
+ function materialCell(index,primaryWins,isDeposit){
+  const n=meta.cell_count;
+  const left=index<n?index:-1;
+  const right=joint?(index<n?combinedGrid.matched[index]:combinedGrid.remaining[index-n]):-1;
+  if(isDeposit)return Math.max(materialByte(0,left,true),materialByte(1,right,true));
+  return primaryWins?materialByte(0,left,false):materialByte(1,right,false);
+ }
+ function drawDeposits(visible,all){
+  const show=visible&&!all&&$('deposits').checked&&materialDetail;
+  if(depositLayer&&(!show||depositFrame!==frame)){
+   viewer.imageryLayers.remove(depositLayer);
+   depositLayer=null;
+  }
+  if(!show||depositLayer)return;
+  const cells=combinedGrid?.cells||corners,values=depths(false);
+  const deposits=new Uint16Array(values.length);
+  for(let i=0;i<values.length;i++){
+   if(values[i]<5)deposits[i]=materialCell(i,true,true)*5;
+  }
+  if(!deposits.some(value=>value>=10))return;
+  visualGrid??=LaharVisual.flowTopology(cells);
+  const provider=LaharVisual.coverageProvider(C,flowBounds(),cells,visualGrid,deposits,depositColors,value=>value<25?0:value<100?1:2);
+  depositLayer=viewer.imageryLayers.addImageryProvider(provider);
+  depositLayer.alpha=.77;
+  depositFrame=frame;
+  orderSurfaceLayers();
+ }
  function draw(){
   if(waterMesh){viewer.scene.primitives.remove(waterMesh);waterMesh=null;}
-  const visible=Boolean(data)&&$('flow').checked;
+  const visible=Boolean(data)&&$('flow').checked&&(population?.showsSimulation()??true);
   const all=$('maximum').checked;
+  drawDeposits(visible,all);
   for(const entity of viewer.entities.values){
-   if(entity.name==='Alcance en el San Pedro durante 150 minutos')entity.show=all&&$('flow').checked;
+   if(entity.name==='Alcance en el San Pedro durante 150 minutos')entity.show=all&&visible;
   }
   if(visible&&all&&!coverageLayer&&!coverageUnavailable)ensureCoverageLayer();
   if(coverageLayer)coverageLayer.show=visible&&all;
   if(!visible||(all&&coverageLayer)){viewer.scene.requestRender();return;}
-  const indices=[],positions=[],colors=[],cellColors=[],surface=[],uv=[],dryEdges=[],cutCorners=[];
+  const indices=[],positions=[],colors=[],cellColors=[],surface=[],direction=[],uv=[],dryEdges=[],cutCorners=[];
   const cells=combinedGrid?.cells||corners, depth=depths(all);
   visualGrid??=LaharVisual.flowTopology(cells);
   const {colors:cornerColors,counts}=LaharVisual.flowCornerColors(visualGrid,depth,flowColors,depthClass);
@@ -453,11 +534,12 @@
    if(depth[i]>=5)heights[i]=flowCellState(i,all).vertical/100;
   }
   const bankHeights=LaharVisual.flowCornerHeights(visualGrid,depth,heights,counts);
-  const textureOffset=all?0:frame*2.4;
+  const texturePhase=all?0:frame*.21;
   for(let i=0;i<cells.length/12;i++){
     if(depth[i]<5)continue;
     const rgba=flowColors[depthClass(depth[i])],k=positions.length/3;
     const [red,green,blue]=rgba;
+   const bearing=all?0:materialCell(i,!flowCellState(i,false).useOther,false);
     const first=i*4;
     const dry=LaharVisual.exteriorSides(visualGrid,depth,i);
     const rounded=LaharVisual.roundedCorners(visualGrid,counts,i,dry);
@@ -470,14 +552,14 @@
      positions.push(p.x,p.y,p.z);
      colors.push(cornerColors[colorIndex],cornerColors[colorIndex+1],cornerColors[colorIndex+2],rgba[3]);
      cellColors.push(red,green,blue);
-     const x=(lon+78.44)*111300,y=(lat+.33)*111130+textureOffset;
-     surface.push(x,y);uv.push(...cellCoordinates[j]);dryEdges.push(...dry);cutCorners.push(...rounded);
+     const x=(lon+78.44)*111300,y=(lat+.33)*111130;
+     surface.push(x,y,texturePhase);direction.push(bearing);uv.push(...cellCoordinates[j]);dryEdges.push(...dry);cutCorners.push(...rounded);
      centerLon+=lon/4;centerLat+=lat/4;mx+=x;my+=y;
     }
     const center=C.Cartesian3.fromDegrees(centerLon,centerLat,elevation(centerLon,centerLat)+heights[i]+.25);
     positions.push(center.x,center.y,center.z);colors.push(...rgba);
     cellColors.push(red,green,blue);
-    surface.push(mx/4,my/4);uv.push(.5,.5);dryEdges.push(...dry);cutCorners.push(...rounded);
+    surface.push(mx/4,my/4,texturePhase);direction.push(bearing);uv.push(.5,.5);dryEdges.push(...dry);cutCorners.push(...rounded);
     indices.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
   }
   if(positions.length){
@@ -494,7 +576,8 @@
      values:new Uint8Array(dryEdges)}),
     cutCorners:new C.GeometryAttribute({componentDatatype:C.ComponentDatatype.UNSIGNED_BYTE,componentsPerAttribute:4,
      values:new Uint8Array(cutCorners)}),
-    flowPosition:new C.GeometryAttribute({componentDatatype:C.ComponentDatatype.FLOAT,componentsPerAttribute:2,
+    flowDirection:new C.GeometryAttribute({componentDatatype:C.ComponentDatatype.UNSIGNED_BYTE,componentsPerAttribute:1,values:new Uint8Array(direction)}),
+    flowPosition:new C.GeometryAttribute({componentDatatype:C.ComponentDatatype.FLOAT,componentsPerAttribute:3,
      values:new Float32Array(surface)})
    },indices:new Uint32Array(indices),primitiveType:C.PrimitiveType.TRIANGLES,
    boundingSphere:C.BoundingSphere.fromVertices(p)});
@@ -528,6 +611,7 @@
   if(guided)followCamera();
   draw();
   exposure?.time(frame,all);
+  population?.time(frame,all);
   updateFlowReading();
  }
  async function loadCase(){
@@ -574,11 +658,13 @@
    $('espeStatus').textContent='Santa Clara toca el campus al minuto 95:45 en la corrida inicial. La municipal toca el lado cercano al Pita al 102:15.';
    route();
   }
-  if(params.has('edificio')&&/^\d+$/.test(params.get('instante')||'')){
+  if((params.has('edificio')||params.get('analisis')==='poblacion')&&/^\d+$/.test(params.get('instante')||'')){
    frame=Math.min(meta.times_s.length-1,Number(params.get('instante')));
    $('maximum').checked=params.get('recorrido')==='1';
   }
-  update();}
+  update();
+  if(graphicSettings?.scale>1||$('deposits').checked)void loadMaterialDetail();
+ }
  function hierarchy(coords){return new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(coords[0].slice(0,-1).flatMap(p=>[p[0],p[1]])),coords.slice(1).map(r=>new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(r.slice(0,-1).flatMap(p=>[p[0],p[1]])))));}
  function illustratedWindow(feature,local,axes,seed,anchor,floorHeight){
   if(feature.osmId!=='w832825964')return null;
@@ -682,15 +768,18 @@
 
    void main(){
     vec3 n=normalize(v_normal);
-    float light=0.60+0.40*max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0);
+    float solar=max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0);
+    float bounce=0.035*max(0.0,1.0-abs(n.z));
+    float light=0.54+0.43*solar+bounce;
     if(closeup)light=0.47+0.53*pow(max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0),0.82);
     czm_materialInput exposureInput;
     exposureInput.st=vec2(-2.0-(mod(v_exposureSlot,256.0)+0.5)/256.0,
      (floor(v_exposureSlot/256.0)+0.5)/${Math.max(1,Math.ceil(slots/256))}.0);
     exposureInput.normalEC=vec3(0.0,0.0,1.0);
     czm_material theme=czm_getMaterial(exposureInput);
-    if(theme.alpha>0.5){
-     out_FragColor=czm_gammaCorrect(vec4(theme.diffuse*(0.88+0.12*light),1.0));
+    vec3 thematic=theme.diffuse*(0.88+0.12*light);
+    if(theme.alpha>.995){
+     out_FragColor=czm_gammaCorrect(vec4(thematic,1.0));
      return;
     }
     if(n.z>0.60){
@@ -701,11 +790,12 @@
      roofInput.normalEC=vec3(0.0,0.0,1.0);
      czm_material aerial=czm_getMaterial(roofInput);
      float detail=1.0-smoothstep(0.12,0.35,length(fwidth(v_roofPosition)));
-     float nearRoof=1.0-smoothstep(0.42,2.2,length(fwidth(v_surface.xy)));
+     float nearRoof=1.0-smoothstep(0.36,2.4,length(fwidth(v_surface.xy)));
      float grain=(noise(v_surface.xy*0.92)-0.5)*0.15*nearRoof;
      float wear=(noise(v_surface.xy*0.24+v_style.y*13.0)-0.5)*0.20;
      float seam=band(v_surface.y/.83,.042,.025)*nearRoof*.11;
-     vec3 roof=mix(v_roof*(0.95+grain+wear-seam),aerial.diffuse,step(1.0,v_roofRegion.z)*detail*0.97*aerial.alpha);
+     vec3 sampledRoof=clamp((aerial.diffuse-0.40)*1.055+0.40,0.0,1.0);
+     vec3 roof=mix(v_roof*(0.95+grain+wear-seam),sampledRoof,step(1.0,v_roofRegion.z)*detail*0.97*aerial.alpha);
      if(closeup){
       float fine=1.0-smoothstep(.07,.23,length(fwidth(v_surface.xy)));
       float aggregate=(noise(v_surface.xy*17.0)-.5)*.13*fine;
@@ -714,7 +804,7 @@
       roof*=.96+aggregate+mottling+.055*slopeLight;
       roof*=.82+.18*light;
      }
-     out_FragColor=czm_gammaCorrect(vec4(roof*(0.93+0.07*light),1.0));
+     out_FragColor=czm_gammaCorrect(vec4(mix(roof*(0.93+0.07*light),thematic,theme.alpha),1.0));
      return;
     }
     float style=v_style.x, seed=v_style.y;
@@ -801,7 +891,7 @@
       facade=mix(facade,behindGlass,portrait.alpha*panelInterior*.96);
      }
     }
-    out_FragColor=czm_gammaCorrect(vec4(facade*light,1.0));
+    out_FragColor=czm_gammaCorrect(vec4(mix(facade*light,thematic,theme.alpha),1.0));
    }
   `});
   appearance.material=new C.Material({translucent:false,fabric:{
@@ -984,7 +1074,7 @@
   try{
    const resource=await C.IonResource.fromAssetId(96188,{accessToken});
    const tiles=await C.Cesium3DTileset.fromUrl(resource,{enableShowOutline:false,
-    maximumScreenSpaceError:10,shadows:C.ShadowMode.DISABLED});
+    maximumScreenSpaceError:graphicSettings?.buildings??10,shadows:C.ShadowMode.DISABLED});
    // Compare the reference elevations of the two datasets in the urban corridor.
    // The observed median difference was about 25 m across the four urban samples.
    const center=C.Cartesian3.fromDegrees(-78.44,-.33);
@@ -1080,11 +1170,20 @@
    }
    return JSON.parse(new TextDecoder().decode(bytes));
   }
+  function readPortrait(){
+   const file='persona-ventana-espe.webp?v=1';
+   const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+   const get=url=>C.Resource.fetchImage({url});
+   if(local)return get(root+file).catch(()=>null);
+   const path='inundaciones-ecuador/'+root+file;
+   return get('https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/'+path)
+    .catch(()=>get('https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@main/'+path)).catch(()=>null);
+  }
   const [json,materials,roofIndex,revision,windowPortrait,lidar,roofModels,campusCorrections,fullAudit]=await Promise.all([compressed(meta.buildings),
    readSurface('building-materials-v1.bin.gz','fe7dfc426d1527db3cc0a74fd8104b7995adef018ade9b2281620f7de59cbe8d',8000),
    hasSurfaceData?compressed({path:'lahars-cubiertas-indice.bin.gz',sha256:'bde39107689ea72237b38596b289eb43a3a5410c4c94d7a4ff6eaadfba2e832b',timeout:6500},Uint8Array).catch(()=>null):null,
    hasSurfaceData?compressed(revisionsAsset).catch(()=>null):null,
-   C.Resource.fetchImage({url:root+'persona-ventana-espe.webp?v=1'}).catch(()=>null),
+   readPortrait(),
    hasSurfaceData?compressed(lidarAsset).catch(()=>null):null,
    hasSurfaceData?compressed({file:'cubiertas-lidar-3d-20261127-v1.json.gz',timeout:10000,sha256:'5f84037566b3e84fd3eacfb6a4cabfc2e9a9b980702cef4d99617c710b787589',url:'https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/'+root+'cubiertas-lidar-3d-20261127-v1.json.gz'}).catch(()=>null):null,
    hasSurfaceData?readCampus().catch(()=>null):null,
@@ -1306,8 +1405,37 @@
   exposure=window.LaharExposure?.attach({
    C,viewer,provider,elevation,hierarchy,scenario:joint?'both':archive?'santa':'pita',
    cells:()=>combinedGrid?.cells||corners,
-   cellState:index=>flowCellState(index,$('maximum').checked)
+   cellState:index=>flowCellState(index,$('maximum').checked),
+   onSelected:slot=>{population?.openBuilding();void population?.building(slot);}
   });
+  const profile=$('graphicProfile');
+  try{
+   const value=localStorage.getItem('laharGrafica');
+   if(value==='auto'||Object.hasOwn(profiles,value))profile.value=value;
+  }catch{}
+  profile.onchange=applyGraphics;
+  applyGraphics();
+  const sourceProof=doc=>({geometry:doc.geometry.sha256,depth:doc.cases[0].sha256,peak:doc.cases[0].max_asset.sha256});
+  population=window.LaharPopulation?.attach({
+   C,viewer,hierarchy,scenario:joint?'both':archive?'santa':'pita',
+   proof:async()=>{
+    const proof={[archive?'santa':'pita']:sourceProof(meta)};
+    if(joint){
+     const response=await fetch(root+'manifest-cop30.json');
+     if(!response.ok)throw Error('No se pudo verificar la corrida de Santa Clara.');
+     proof.santa=sourceProof(await response.json());
+    }
+    return proof;
+   },
+   theme:config=>exposure?.populationTheme(config),
+   focusBuilding:()=>exposure?.focusTheme(),
+   closeBuilding:()=>exposure?.close(),
+   redraw:()=>{
+    $('ordinaryLegend').hidden=!(population?.showsSimulation()??true);
+    draw();
+   }
+  });
+  if(params.get('analisis')==='poblacion')population?.open();
   viewer.scene.globe.baseColor=C.Color.fromCssColorString('#59604f');
   gradeImagery(viewer.imageryLayers.get(0));
   void window.EcuadorImagery.connect(viewer,C).then(layer=>{
@@ -1373,6 +1501,13 @@
   $('time').oninput=()=>{stop();frame=Number($('time').value);update();};
   $('maximum').onchange=()=>{stop();update();};
   $('flow').onchange=()=>{draw();updateFlowReading();};
+  $('deposits').onchange=()=>{
+   if($('deposits').checked){
+    if($('maximum').checked){$('maximum').checked=false;$('maximum').dispatchEvent(new Event('change'));}
+    if(!materialDetail){$('depositStatus').textContent='Cargando depósitos de Kestrel…';void loadMaterialDetail();}
+   }
+   draw();
+  };
   $('buildings').onchange=updateBuildingVisibility;
   $('buildingSource').onchange=updateBuildingVisibility;
   $('play').onclick=()=>{if(timer)stop();else play(false);};
@@ -1382,6 +1517,7 @@
    pickedFlowCell=-1;
    if(flowGauge)flowGauge.show=false;
    const p=viewer.scene.pick(e.position);
+   if(population?.pick(p?.id))return;
    lidarReferences?.pick(p?.id);
    const osm=osmBuildings&&p?.primitive===osmBuildings;
    $('picked').hidden=!p?.id?.building&&!osm;
@@ -1396,7 +1532,7 @@
     const levels=/^[1-9]\d*$/.test(String(tagged))?Number(tagged):null;
     $('picked').textContent=floorLabel(levels,'osm')+(Number.isFinite(height)?' · '+fmt(height,1)+' m de altura estimada por Cesium.':'.');
    }
-   else if(data&&$('flow').checked){
+   else if(data&&$('flow').checked&&(population?.showsSimulation()??true)){
     const ray=viewer.camera.getPickRay(e.position);
     const ground=ray&&viewer.scene.globe.pick(ray,viewer.scene);
     if(ground){

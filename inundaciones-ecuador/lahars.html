@@ -1,9 +1,50 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer-when-downgrade"><title>Sangolquí · Lahares en 3D</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css"><link rel="stylesheet" href="lahars.css?v=20261119-espesores1"><link rel="stylesheet" href="lahars-exposure.css?v=1"></head><body>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer-when-downgrade"><title>Sangolquí · Lahares en 3D</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css"><link rel="stylesheet" href="lahars.css?v=20261119-espesores1"><link rel="stylesheet" href="lahars-exposure.css?v=1"><link rel="stylesheet" href="lahars-population.css?v=1"></head><body>
 <header><a href="index.html">← Atlas Ecuador</a><span>Sangolquí · flujo de lahares</span><a href="lahars-recorrido.html">Tiempos del estudio EPN (2017)</a></header>
-<main><section class="map"><div id="viewer"></div><div class="maptop"><nav class="river-scenarios" aria-label="Corridas por río"><a id="switchJoint" href="lahars.html?vista=conjunta">Ambos recorridos</a><a id="switchPita" href="lahars.html?rio=pita">Pita · terreno municipal</a><a id="switchSantaClara" href="lahars.html?escenario=espe">Santa Clara · corrida inicial</a></nav><span id="imageryStatus" role="status">Preparando imagen…</span><button id="follow" type="button" disabled aria-pressed="false">Seguir el lahar</button><button id="home" type="button">Sangolquí</button><button id="espe" type="button">Ver ESPE</button><button id="caldera">La Caldera</button><button id="pita" disabled title="Enfoca el cauce en la corrida abierta">Enfocar Pita</button><button id="santaClara" disabled title="Enfoca el cauce en la corrida abierta">Enfocar Santa Clara</button><button id="sanPedro" type="button">San Pedro</button><button id="route">Ver todo</button><button id="openAR" type="button">Realidad aumentada</button></div><div id="loading" role="status">Preparando el terreno…</div><div id="picked" hidden></div><div class="legend"><div class="legend-scale" id="ordinaryLegend"><b>ESPESOR EN ESTA SIMULACIÓN</b><span><i style="background:#ffd47b"></i> 5–50 cm</span><span><i style="background:#f2964c"></i> 50 cm–2 m</span><span><i style="background:#b9502e"></i> Más de 2 m</span><span>Toca el flujo para medir su altura.</span></div><div class="river-legend"><span>Cauces de referencia</span><label class="river-reference pita-reference"><input id="pitaReference" type="checkbox" checked disabled> Pita</label><label class="river-reference santa-reference"><input id="santaReference" type="checkbox" checked disabled> Santa Clara</label></div></div><div class="timebar"><button id="play" disabled aria-label="Reproducir simulación">▶</button><div><label id="timeLabel" for="time">Tiempo desde la entrada del flujo</label><input id="time" type="range" min="0" max="50" step="1" value="0" disabled></div><label><input id="maximum" type="checkbox" disabled> Todo el recorrido</label></div></section>
-<aside id="laharSidebar"><div id="laharScenarioPanel"><p class="eyebrow">EXPLORA EL VALLE EN 3D</p><h1>El flujo y<br>la ciudad.</h1><p id="intro">Explora pruebas de entrada de lodo y escombros en el río Pita. Mueve el tiempo para ver por dónde avanza.</p><div class="notice"><b id="noticeTitle">Exploración regional</b><span id="noticeText">No es un pronóstico, una alerta ni un mapa oficial de afectación. El cálculo no está calibrado para Sangolquí.</span></div>
+<main><section class="map"><div id="viewer"></div><div class="maptop"><nav class="river-scenarios" aria-label="Corridas por río"><a id="switchJoint" href="lahars.html?vista=conjunta">Ambos recorridos</a><a id="switchPita" href="lahars.html?rio=pita">Pita · terreno municipal</a><a id="switchSantaClara" href="lahars.html?escenario=espe">Santa Clara · corrida inicial</a></nav><span id="imageryStatus" role="status">Preparando imagen…</span><button id="follow" type="button" disabled aria-pressed="false">Seguir el lahar</button><button id="home" type="button">Sangolquí</button><button id="espe" type="button">Ver ESPE</button><button id="caldera">La Caldera</button><button id="pita" disabled title="Enfoca el cauce en la corrida abierta">Enfocar Pita</button><button id="santaClara" disabled title="Enfoca el cauce en la corrida abierta">Enfocar Santa Clara</button><button id="sanPedro" type="button">San Pedro</button><button id="route">Ver todo</button><button id="openAR" type="button">Realidad aumentada</button></div><div id="loading" role="status">Preparando el terreno…</div><div id="picked" hidden></div><div class="legend"><div class="legend-scale" id="ordinaryLegend"><b>ESPESOR EN ESTA SIMULACIÓN</b><span><i style="background:#ffd47b"></i> 5–50 cm</span><span><i style="background:#f2964c"></i> 50 cm–2 m</span><span><i style="background:#b9502e"></i> 2 m o más</span><span>Toca el flujo para medir su altura.</span></div><div class="river-legend"><span>Cauces de referencia</span><label class="river-reference pita-reference"><input id="pitaReference" type="checkbox" checked disabled> Pita</label><label class="river-reference santa-reference"><input id="santaReference" type="checkbox" checked disabled> Santa Clara</label></div></div><div class="timebar"><button id="play" disabled aria-label="Reproducir simulación">▶</button><div><label id="timeLabel" for="time">Tiempo desde la entrada del flujo</label><input id="time" type="range" min="0" max="50" step="1" value="0" disabled></div><label><input id="maximum" type="checkbox" disabled> Todo el recorrido</label></div></section>
+<aside id="laharSidebar">
+<div class="analysis-tabs" aria-label="Análisis territorial">
+ <button id="buildingTab" type="button" aria-pressed="true">Análisis de edificación</button>
+ <button id="populationTab" type="button" aria-pressed="false" disabled>Exposición y población</button>
+</div>
+<section id="populationPanel" hidden aria-labelledby="populationHeading">
+ <h2 id="populationHeading" tabindex="-1">Exposición y población</h2>
+ <p id="populationScope" class="small"></p>
+ <div class="population-options">
+  <label>Escenario<select id="populationScenario">
+   <option value="both">Pita y Santa Clara</option><option value="pita">Pita</option><option value="santa">Santa Clara</option>
+  </select></label>
+  <label>Periodo<select id="populationMode">
+   <option value="instant">En este minuto</option><option value="cumulative">Hasta este minuto</option><option value="maximum">Máximo (150 min)</option>
+  </select></label>
+  <label>Mostrar en el mapa<select id="populationLayer">
+   <option value="simulation">Simulación física</option><option value="buildings">Edificaciones expuestas</option><option value="people">Exposición poblacional</option><option value="density">Densidad de población expuesta</option><option value="census">Manzanas y sectores censales</option><option value="infrastructure">Infraestructura con cruce verificado</option>
+  </select></label>
+  <div class="population-layer-tools" hidden id="populationLayerTools">
+   <label data-units-only>Unidades<select id="populationGeography"><option value="block">Manzanas y dispersos</option><option value="sector">Sectores oficiales INEC</option></select></label>
+   <label>Opacidad <input id="populationOpacity" type="range" min="15" max="85" value="56" aria-label="Opacidad de la capa"></label>
+   <label data-units-only><input type="checkbox" id="populationExtrude"> Altura según población expuesta</label>
+   <label data-units-only><input type="checkbox" id="populationLabels" checked> Etiquetas al acercar</label>
+  </div>
+ </div>
+ <p id="populationStatus" class="small" role="status">Abriendo el índice del Censo y del lahar…</p>
+ <div id="populationData" hidden>
+  <dl id="populationMetrics" class="population-metrics"></dl>
+  <div id="populationLegend" class="population-legend" hidden></div>
+  <div id="populationSelection" class="population-selection" hidden></div>
+  <details open><summary>Personas por espesor</summary><div class="population-intensity"><div id="populationDonut" aria-hidden="true"></div><div id="populationBands"></div></div></details>
+  <details open><summary>Unidades con mayor exposición</summary><div id="populationRanking"></div></details>
+  <details><summary>Evolución de la exposición</summary><div id="populationTimeline"></div></details>
+  <details><summary>Edificaciones por huella alcanzada</summary><div id="populationBuildingBars"></div></details>
+  <details><summary>Descargar resultados</summary>
+   <div class="exposure-exports" id="populationDownload"><button data-pop-file="csv">CSV</button><button data-pop-file="geojson">GeoJSON</button><button data-pop-file="png">Mapa PNG</button></div>
+   <p class="small"><a href="analysis/lahars-sangolqui/EXPOSICION-POBLACION.html">Informe técnico y descargas</a></p>
+  </details>
+ </div>
+</section>
+<div id="laharScenarioPanel"><p class="eyebrow">EXPLORA EL VALLE EN 3D</p><h1>El flujo y<br>la ciudad.</h1><p id="intro">Explora pruebas de entrada de lodo y escombros en el río Pita. Mueve el tiempo para ver por dónde avanza.</p><div class="notice"><b id="noticeTitle">Exploración regional</b><span id="noticeText">No es un pronóstico, una alerta ni un mapa oficial de afectación. El cálculo no está calibrado para Sangolquí.</span></div>
 <section id="branchComparison" class="branch-comparison" hidden><strong>Pita y Santa Clara</strong><p><a href="revision-tramos-lahares.html">Ver el contraste por tramos, mapas y estudios</a></p><p>Cerca de la entrada al valle, el flujo aparece al minuto 76 por Pita y al 105 por Santa Clara. Más adelante, Santa Clara presenta un tramo de 4,5 km sin flujo de al menos 5 cm en esta corrida.</p><a href="data/sangolqui-lahars/comparacion-pita-santa-clara.html">Comparar tiempos y mapas</a></section>
 <label class="field" for="scenario">¿Qué recorrido quieres ver?</label><select id="scenario" disabled><option value="joint">Ambos recorridos en un mapa</option><option value="reference-mdt30">Corrida con terreno municipal</option><option value="reference-cop30">Corrida inicial · Santa Clara y ESPE</option></select><p id="espeStatus" class="small"></p><p class="small"><a href="revision-tramos-lahares.html#espe">Comparar la llegada a la ESPE con el mapa de Padilla</a></p><p id="story"></p><div class="metrics" id="singleMetrics"><div><strong id="area">—</strong><span>km² con flujo en el área de comparación de Sangolquí y San Rafael</span></div><div><strong id="depth">—</strong><span id="depthLabel">mayor espesor en esa área, en el tiempo mostrado</span></div><div><strong id="speed">—</strong><span id="speedLabel">mayor velocidad en esa área, en el tiempo mostrado</span></div></div><p class="small">Un valor cero en este cálculo no demuestra que un lugar sea seguro.</p>
+<label class="field" for="graphicProfile">Calidad gráfica</label><select id="graphicProfile"><option value="auto">Automático</option><option value="low">Bajo</option><option value="medium">Medio</option><option value="high">Alto</option><option value="ultra">Ultra</option></select>
 <label class="toggle"><input id="buildings" type="checkbox" checked> Mostrar edificios 3D</label><p class="small" id="buildingStatus">Preparando construcciones municipales…</p><button type="button" id="retryBuildings" hidden>Volver a cargar edificios</button><label class="field" for="buildingSource">Fuente de edificios</label><select id="buildingSource" disabled><option value="combined">Municipio y complementos</option><option value="cesium" disabled>Solo Cesium</option><option value="municipal">Solo municipio</option></select><p class="small" id="buildingCesiumStatus">Preparando edificios de Cesium…</p><section id="exposureControls" aria-label="Exposición de edificaciones">
  <label class="toggle"><input id="exposureTheme" type="checkbox" disabled> Exposición de edificaciones</label>
  <div id="exposureLegend" class="exposure-legend" hidden aria-label="Categorías de exposición"></div>
@@ -23,12 +64,12 @@
    <label for="exposureThreshold">Espesor mínimo (cm)</label><input id="exposureThreshold" type="number" min="5" max="65534" value="5" required>
    <p class="small">El modelo público conserva los eventos desde 5 cm. Un valor mayor excluye pasos menos espesos.</p>
    <label for="exposureCut1">Cortes de color (%)</label>
-   <div class="exposure-cuts"><input id="exposureCut1" aria-label="Límite amarillo" type="number" min="1" max="97" value="25" required><input id="exposureCut2" aria-label="Límite naranja" type="number" min="2" max="98" value="50" required><input id="exposureCut3" aria-label="Límite naranja oscuro" type="number" min="3" max="99" value="75" required></div>
+   <div class="exposure-cuts"><input id="exposureCut1" aria-label="Límite amarillo" type="number" min="1" max="97" value="30" required><input id="exposureCut2" aria-label="Límite naranja" type="number" min="2" max="98" value="60" required><input id="exposureCut3" aria-label="Límite naranja oscuro" type="number" min="3" max="99" value="90" required></div>
    <button type="submit" disabled>Aplicar parámetros</button>
    <p class="small" id="exposureSettingsStatus" role="status"></p>
   </form>
  </details>
-</section><label class="toggle"><input id="flow" type="checkbox" checked> Mostrar el lahar calculado</label><p class="small">Los edificios ayudan a reconocer el lugar. No desvían ni frenan el flujo en este cálculo y no se estiman daños estructurales.</p><p id="phase" class="small"></p><label for="municipalReference">Comparar con el mapa municipal</label><select id="municipalReference" disabled><option value="">Capa municipal apagada</option><option value="2">Espesor máximo</option><option value="1">Velocidad máxima</option><option value="0">Tiempo de llegada</option></select><p id="municipalStatus" class="small" role="status">Activa una capa para consultar el escenario del GAD Rumiñahui.</p>
+</section><label class="toggle"><input id="flow" type="checkbox" checked> Mostrar el lahar calculado</label><label class="toggle"><input id="deposits" type="checkbox"> Mostrar depósitos en el minuto seleccionado</label><p class="small" id="depositStatus" role="status"></p><p class="small">Los edificios ayudan a reconocer el lugar. No desvían ni frenan el flujo en este cálculo y no se estiman daños estructurales.</p><p id="phase" class="small"></p><label for="municipalReference">Comparar con el mapa municipal</label><select id="municipalReference" disabled><option value="">Capa municipal apagada</option><option value="2">Espesor máximo</option><option value="1">Velocidad máxima</option><option value="0">Tiempo de llegada</option></select><p id="municipalStatus" class="small" role="status">Activa una capa para consultar el escenario del GAD Rumiñahui.</p>
 <details id="lidarReference">
 <summary>Terreno LiDAR, perfiles y puentes</summary>
 <p class="small">Capas de consulta independientes de la animación. El terreno conserva la referencia vertical del levantamiento.</p>
@@ -54,16 +95,21 @@
    <div><dt>Superficie total</dt><dd id="exposureTotal">—</dd></div>
    <div><dt>Expuesta</dt><dd id="exposureWet">—</dd></div>
    <div><dt>Sin exposición</dt><dd id="exposureDry">—</dd></div>
-   <div><dt>Espesor máximo</dt><dd id="exposureDepth">—</dd></div>
+   <div><dt id="exposureDepthLabel">Espesor máximo</dt><dd id="exposureDepth">—</dd></div>
    <div><dt>Primera detección</dt><dd id="exposureArrival">—</dd></div>
    <div><dt>Duración aproximada</dt><dd id="exposureDuration">—</dd></div>
+   <div><dt>Código censal</dt><dd id="buildingCensusCode">—</dd></div>
+   <div><dt>Uso municipal</dt><dd id="buildingCensusUse">—</dd></div>
+   <div><dt>Pisos municipales</dt><dd id="buildingCensusFloors">—</dd></div>
+   <div><dt>Residentes estimados</dt><dd id="buildingCensusResidents">—</dd></div>
+   <div><dt>Método poblacional</dt><dd id="buildingCensusMethod">—</dd></div>
    <div><dt>Velocidad máxima</dt><dd id="exposureSpeed">—</dd></div>
   </dl>
   <details id="exposureDetails"><summary>Análisis detallado</summary>
    <dl class="exposure-data">
     <div><dt>Instantánea</dt><dd id="exposureInstant">—</dd></div>
     <div><dt>Máxima observada</dt><dd id="exposureMax">—</dd></div>
-    <div><dt>Acumulada del evento</dt><dd id="exposureAccum">—</dd></div>
+    <div><dt id="exposureAccumLabel">Acumulada</dt><dd id="exposureAccum">—</dd></div>
    </dl>
    <canvas id="exposureChart" width="624" height="270" role="img" aria-label="Evolución de la exposición en el tiempo"></canvas>
    <p class="small exposure-chart-key"><span>Instantánea</span><span>Acumulada hasta cada estado</span></p>
@@ -98,4 +144,4 @@ window.laharCesiumReady=(async()=>{
  }
  throw Error('No respondieron los servidores de Cesium');
 })();
-</script><script src="imagery-config.js?v=20261116-google-osm2"></script><script src="cesium-imagery.js?v=20261116-google1"></script><script src="lahars-visual.js?v=6"></script><script src="lahars-lidar.js?v=1"></script><script src="lahars-exposure.js?v=20261130-carga-edificios"></script><dialog id="qrDialog" style="border:1px solid #bdc9bc;border-radius:9px;text-align:center;color:#233c38"><form method="dialog"><button style="float:right" aria-label="Cerrar">×</button></form><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir la maqueta para usar el marcador</a></p></dialog><script src="lahars.js?v=20261130-carga-edificios"></script></body></html>
+</script><script src="imagery-config.js?v=20261116-google-osm2"></script><script src="cesium-imagery.js?v=20261116-google1"></script><script src="lahars-visual.js?v=8"></script><script src="lahars-lidar.js?v=1"></script><script src="lahars-exposure.js?v=20261201-poblacion2"></script><dialog id="qrDialog" style="border:1px solid #bdc9bc;border-radius:9px;text-align:center;color:#233c38"><form method="dialog"><button style="float:right" aria-label="Cerrar">×</button></form><h2>Abrir en el celular</h2><div id="qrCode"></div><p><a id="qrLink">Abrir la maqueta para usar el marcador</a></p></dialog><script src="lahars-population.js?v=4"></script><script src="lahars.js?v=20261201-poblacion"></script></body></html>

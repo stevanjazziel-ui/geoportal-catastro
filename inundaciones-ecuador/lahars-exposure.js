@@ -193,18 +193,18 @@ window.LaharExposure=(()=>{
   const exportButtons=Array.from(document.querySelectorAll('[data-exposure-file]'));
   const links=['switchJoint','switchPita','switchSantaClara'].map(id=>$(id));
   const cutInputs=[1,2,3].map(i=>$('exposureCut'+i));
-  const defaultCuts=[25,50,75];
+  const defaultCuts=[30,60,90];
   const urlThreshold=Number(params.get('espesor'));
   const urlCuts=(params.get('cortes')||'').split('-').map(Number);
   let records,appearances,create,proof,selected,mini,info,pointing,initial,miniTried;
   let threshold=validThreshold(urlThreshold)?urlThreshold:5,cuts=validCuts(urlCuts)?urlCuts:defaultCuts;
-  let frame=0,all=false,latest,snapshot;
+  let frame=0,all=false,latest,snapshot,populationTheme,focusTheme=false;
   let pending=false,refreshing=false,exporting=false,rebuilding=false;
   let service,sequence=0;
   const messages=new Map();
   function send(type,args){
    if(!service){
-    service=new Worker('lahars-exposure-worker.js?v=2');
+    service=new Worker('lahars-exposure-worker.js?v=5');
     service.onmessage=({data:message})=>{
      const entry=messages.get(message.id);
      messages.delete(message.id);
@@ -237,8 +237,8 @@ window.LaharExposure=(()=>{
    return all?'Todo el recorrido · acumulada':'Instantánea · '+number(info.times[frame]/60,0)+' min';
   }
   function thresholds(){
-   return ['0 %','Más de 0 a '+cuts[0]+' %','Más de '+cuts[0]+' a '+cuts[1]+' %',
-    'Más de '+cuts[1]+' a '+cuts[2]+' %','Más de '+cuts[2]+' a 100 %'];
+   return ['0 %','Más de 0 a menos de '+cuts[0]+' %',cuts[0]+' a menos de '+cuts[1]+' %',
+    cuts[1]+' a menos de '+cuts[2]+' %',cuts[2]+' a 100 %'];
   }
   function flags(buttonList,disabled){
    for(const element of buttonList)element.disabled=disabled;
@@ -257,7 +257,7 @@ window.LaharExposure=(()=>{
    const g=c.getContext('2d'),image=g.createImageData(c.width,c.height);
    const colors=info.colors.map(color=>color.slice(1).match(/../g).map(x=>parseInt(x,16)));
    categories.forEach((value,i)=>{
-    if(value)image.data.set([...colors[value-1],255],i*4);
+    if(value)image.data.set([...colors[value-1],Math.round(255*(populationTheme?.opacity??1))],i*4);
    });
    g.putImageData(image,0,0);
    return c;
@@ -276,15 +276,20 @@ window.LaharExposure=(()=>{
    }));
   }
   function paintTheme(status){
-   if(!theme.checked||!status.categories){clearTheme();return;}
+   if((!theme.checked&&!populationTheme)||!status.categories){clearTheme();return;}
    const image=themeCanvas(status.categories);
    for(const a of appearances){
     a.material.uniforms.exposureImage=image;
     a.material.uniforms.exposureEnabled=1;
    }
    const legend=$('exposureLegend');
-   listCategory(legend);
-   legend.hidden=false;
+   if(!populationTheme)listCategory(legend);
+   legend.hidden=Boolean(populationTheme);
+   if(focusTheme&&status.representative!=null){
+    focusTheme=false;
+    const record=records?.get(status.representative);
+    if(record)centered(record);
+   }
    viewer.scene.requestRender();
   }
 
@@ -343,6 +348,7 @@ window.LaharExposure=(()=>{
    $('exposureTotal').textContent=unit(detail.totalM2,'m²');
    $('exposureWet').textContent=unit(detail.shownM2,'m²');
    $('exposureDry').textContent=unit(detail.unexposedM2,'m²');
+   $('exposureDepthLabel').textContent=all?'Espesor máximo del recorrido':'Espesor máximo en este minuto';
    $('exposureDepth').textContent=unit(detail.maxDepthM,'m',2);
    $('exposureSpeed').textContent=unit(detail.maxSpeedMS,'m/s',2);
    $('exposureArrival').textContent=!detail.covered?'No disponible':detail.arrival?
@@ -351,6 +357,7 @@ window.LaharExposure=(()=>{
    $('exposureDuration').textContent=unit(detail.durationS==null?null:detail.durationS/60,'min');
    $('exposureInstant').textContent=pct(detail.instantPct);
    $('exposureMax').textContent=pct(detail.maxPct);
+   $('exposureAccumLabel').textContent=all?'Alcance en los 150 min':'Acumulada hasta este minuto';
    $('exposureAccum').textContent=pct(detail.accumulatedPct);
    const record=records.get(detail.slot);
    $('exposureSource').textContent=record.description;
@@ -380,18 +387,18 @@ window.LaharExposure=(()=>{
    if(!proof||refreshing||rebuilding)return;
    refreshing=true;
    try{
-    while(pending&&!rebuilding&&(selected!=null||theme.checked||stats.open)){
+    while(pending&&!rebuilding&&(selected!=null||populationTheme||theme.checked||stats.open)){
      pending=false;
      await ready();
-     const slot=selected,t=frame,event=all,style=theme.checked,visible=stats.open;
+     const slot=selected,t=frame,event=all,config=populationTheme,style=Boolean(config)||theme.checked,visible=!config&&stats.open;
      const base={frame:t,all:event};
      const [detail,status]=await Promise.all([
       slot==null?null:send('details',{...base,slot}),
-      style||visible?send('snapshot',{...base,theme:style,stats:visible}):null
+      style||visible?send('snapshot',{...base,theme:style,stats:visible,config}):null
      ]);
-     if(rebuilding||slot!==selected||t!==frame||event!==all){pending=true;continue;}
+     if(rebuilding||slot!==selected||t!==frame||event!==all||config!==populationTheme){pending=true;continue;}
      if(detail)detailsCard(detail);
-     if(status&&style===theme.checked)paintTheme(status);
+     if(status&&style===(Boolean(populationTheme)||theme.checked))paintTheme(status);
      if(status&&visible&&stats.open)statsCard(status);
     }
    }catch(error){failure(error);}
@@ -450,6 +457,7 @@ window.LaharExposure=(()=>{
    flags([$('exposureView'),$('exposureZoomIn'),$('exposureZoomOut'),$('exposureReset')],true);
    $('exposureHeading').focus({preventScroll:true});
    remember();
+   options.onSelected?.(slot);
    void refresh();
    return true;
   }
@@ -590,14 +598,21 @@ window.LaharExposure=(()=>{
      if(row&&select(row.slot))centered(row);
     }
     remember();
-    if(stats.open)void refresh();
+    if(stats.open||populationTheme)void refresh();
    },
-   select,
+   select,close,
+   populationTheme(config){
+    if(JSON.stringify(config)===JSON.stringify(populationTheme))return;
+    populationTheme=config;
+    if(!config){focusTheme=false;if(!theme.checked)clearTheme();}
+    void refresh();
+   },
+   focusTheme(){focusTheme=true;void refresh();},
    redrawMini(){mini?.resize();},
    time(value,maximum){
     frame=value;all=maximum;
     if(selected!=null)remember();
-    if(selected!=null||theme.checked||stats.open)void refresh();
+    if(selected!=null||populationTheme||theme.checked||stats.open)void refresh();
    },
    unavailableCesium(){
     if(selected!=null)close();

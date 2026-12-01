@@ -7,7 +7,7 @@ const ASSET='data/sangolqui-lahars/exposicion-edificios-v1.json.gz';
 const DIGEST='b494beede2924f95ae2ff6583043c2e91f6ccc97cd911415447dd2f710a8bb04';
 const RAW='https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/f7d14e74cec313e9f3655e28c4755452fd96c7d8/inundaciones-ecuador/';
 const MIRROR='https://cdn.jsdelivr.net/gh/stevanjazziel-ui/geoportal-catastro@f7d14e74cec313e9f3655e28c4755452fd96c7d8/inundaciones-ecuador/';
-let source, solution;
+let source, solution, fixedSolution;
 
 function uint16(encoded){
  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
@@ -52,7 +52,7 @@ async function load(proof){
 }
 
 function category(value,cuts){
- return value<=0?0:value<=cuts[0]?1:value<=cuts[1]?2:value<=cuts[2]?3:4;
+ return value<=0?0:value<cuts[0]?1:value<cuts[1]?2:value<cuts[2]?3:4;
 }
 
 function calculate(scenario,threshold,cuts){
@@ -110,7 +110,7 @@ function calculate(scenario,threshold,cuts){
   row.series={sample,cumulative,maxArea:Math.min(area,maxArea),envelopeArea:Math.min(area,envelopeArea),
    maxDepth,speed,first,duration:first<0?null:duration};
  }
- solution={bySlot,cuts,threshold,scenario,wet,envelope};
+ solution={bySlot,cuts,threshold,scenario,wet,envelope,runs};
  return {scenario,threshold,cuts};
 }
 
@@ -119,22 +119,27 @@ function value(row,frame,all){
  return (all?row.series?.envelopeArea:row.series?.sample[frame])??0;
 }
 function percentage(area,total){return Math.min(100,Math.max(0,area/total*100));}
-function snapshot(frame,all,theme,stats){
+function snapshot(frame,all,theme,stats,config){
  const categories=theme?new Uint8Array(source.slots):null;
  const bins=[0,0,0,0,0],top=[];
- let count=0,uncovered=0;
+ const allowed=config?.facilitySlots?new Set(config.facilitySlots):null;
+ let count=0,uncovered=0,representative=null,bestArea=-1;
  for(const row of solution.bySlot.values()){
-  const a=value(row,frame,all);
+  const a=config?.mode==='cumulative'?(row.covered?row.series?.cumulative[frame]??0:null):value(row,frame,config?config.mode==='maximum':all);
   if(a===null){uncovered++;continue;}
-  const pct=percentage(a,row.area), bin=category(pct,solution.cuts);
-  if(categories)categories[row.slot]=bin+1;
+  const pct=percentage(a,row.area), bin=category(pct,config?[30,60,90]:solution.cuts);
+  const selected=(!allowed||allowed.has(row.slot)&&bin>0)&&(config?.filter==null||config.filter===bin);
+  if(categories&&selected){
+   categories[row.slot]=allowed?5:bin+1;
+   if(config?.filter!=null&&a>bestArea){bestArea=a;representative=row.slot;}
+  }
   if(stats){
    bins[bin]++;
    if(a>0)top.push({slot:row.slot,id:row.id,name:row.name,pct,area:a});
   }
   count++;
  }
- if(!stats)return {categories};
+ if(!stats)return {categories,representative};
  const wet=all?solution.envelope:solution.wet[frame];
  const m2=source.cellArea.reduce((sum,v,i)=>sum+(wet[i]?v:0),0);
  top.sort((a,b)=>b.pct-a.pct||b.area-a.area||a.slot-b.slot);
@@ -150,32 +155,70 @@ function snapshot(frame,all,theme,stats){
 }
 
 function measure(row,frame,all){
- const s=row.series;
- const shown=value(row,frame,all);
- const position=s?.first??-1;
- const arrival=position<0?null:[source.times[Math.max(0,position-1)],source.times[position]];
- return {id:row.id,slot:row.slot,name:row.name,covered:row.covered,totalM2:row.area,
+ const s=row.series,shown=value(row,frame,all);
+ const first=s?.first??-1;
+ const detected=first>=0&&(all||first<=frame);
+ const arrival=detected?[source.times[Math.max(0,first-1)],source.times[first]]:null;
+ const available=row.covered;
+ let maxArea=null,accumulated=null,depth=null,speed=null,duration=null;
+ if(available){
+  maxArea=all?s?.maxArea??0:0;
+  accumulated=all?s?.envelopeArea??0:s?.cumulative[frame]??0;
+  if(all){
+   depth=s?.maxDepth??null;
+   speed=s?.speed??null;
+   duration=s?.duration??null;
+  }else if(s){
+   for(let i=0;i<=frame;i++){
+    maxArea=Math.max(maxArea,s.sample[i]);
+    if(detected&&i>0){
+     duration=(duration??0)+(source.times[i]-source.times[i-1])*((s.sample[i]>0?1:0)+(s.sample[i-1]>0?1:0))/2;
+    }
+   }
+   if(shown>0){
+    const start=frame*source.cellArea.length;
+    for(const [cell] of row.hits)for(const run of solution.runs){
+     const value=run.depth[start+cell];
+     if(value<solution.threshold)continue;
+     depth=Math.max(depth??0,value);
+     speed=Math.max(speed??0,run.speed[start+cell]);
+    }
+   }
+  }
+ }
+ return {id:row.id,slot:row.slot,name:row.name,covered:available,totalM2:row.area,
   shownM2:shown,unexposedM2:shown===null?null:Math.max(0,row.area-shown),
   shownPct:shown===null?null:percentage(shown,row.area),
-  instantPct:row.covered?percentage(s?.sample[frame]??0,row.area):null,
-  maxPct:row.covered?percentage(s?.maxArea??0,row.area):null,
-  accumulatedPct:row.covered?percentage(s?.envelopeArea??0,row.area):null,
-  instantM2:row.covered?s?.sample[frame]??0:null,maxM2:row.covered?s?.maxArea??0:null,
-  accumulatedM2:row.covered?s?.envelopeArea??0:null,
-  maxDepthM:s?s.maxDepth/100:null, maxSpeedMS:s?.speed==null?null:s.speed/100,
-  arrival, durationS:s?.duration??null};
+  instantPct:available?percentage(s?.sample[frame]??0,row.area):null,
+  maxPct:available?percentage(maxArea,row.area):null,
+  accumulatedPct:available?percentage(accumulated,row.area):null,
+  instantM2:available?s?.sample[frame]??0:null,maxM2:maxArea,accumulatedM2:accumulated,
+  maxDepthM:depth==null?null:depth/100,maxSpeedMS:speed==null?null:speed/100,
+  arrival,durationS:duration};
 }
 
+function thematicSnapshot(args){
+ const standard=solution;
+ if(args.config&&solution.threshold!==5){
+  if(fixedSolution?.scenario!==solution.scenario){
+   calculate(solution.scenario,5,[30,60,90]);
+   fixedSolution=solution;
+  }
+  solution=fixedSolution;
+ }
+ try{return snapshot(args.frame,args.all,args.theme,args.stats,args.config);}
+ finally{solution=standard;}
+}
 function details(slot,frame,all){
  const row=solution.bySlot.get(slot);
  if(!row)return null;
  const record=measure(row,frame,all);
  const wet=all?solution.envelope:solution.wet[frame];
- const series=row.series;
+ const series=row.series,period=all?source.times:source.times.slice(0,frame+1);
  return {...record,
   exposed:row.covered&&record.shownM2>0?row.hits.filter(h=>wet[h[0]]).flatMap(h=>h[2]):[],
-  series:row.covered?{instant:source.times.map((_,i)=>percentage(series?.sample[i]??0,row.area)),
-   cumulative:source.times.map((_,i)=>percentage(series?.cumulative[i]??0,row.area))}:null};
+  series:row.covered?{instant:period.map((_,i)=>percentage(series?.sample[i]??0,row.area)),
+   cumulative:period.map((_,i)=>percentage(series?.cumulative[i]??0,row.area))}:null};
 }
 
 function report(args){
@@ -191,7 +234,7 @@ self.onmessage=async({data:{id,type,args}})=>{
   if(type==='init')result=await load(args.proof);
   else if(type==='configure')result=calculate(args.scenario,args.threshold,args.cuts);
   else if(!solution)throw Error('Falta inicializar la exposición.');
-  else if(type==='snapshot')result=snapshot(args.frame,args.all,args.theme,args.stats);
+  else if(type==='snapshot')result=thematicSnapshot(args);
   else if(type==='details')result=details(args.slot,args.frame,args.all);
   else if(type==='report')result=report(args);
   else throw Error('Operación desconocida.');

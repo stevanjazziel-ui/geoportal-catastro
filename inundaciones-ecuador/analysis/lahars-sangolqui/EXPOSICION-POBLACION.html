@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exposición a lahares en Sangolquí · informe técnico</title>
+<style>
+:root{font:16px/1.55 system-ui,sans-serif;color:#22372f;background:#fbfaf6}body{max-width:70rem;margin:auto;padding:2rem 1.2rem}h1,h2{line-height:1.2}a{color:#235f52}table{border-collapse:collapse;width:100%;text-align:right;font-size:.89rem}th,td{padding:.45rem;border-bottom:1px solid #dedfd7}th:first-child,td:first-child{text-align:left}.table{overflow:auto}.notice{border-left:3px solid #ae7244;padding:.5rem 1rem;background:#f4eee1}
+</style></head><body>
+<a href="../../lahars.html?vista=conjunta&amp;analisis=poblacion">← Volver al visor</a>
+<h1>Exposición a lahares en Sangolquí</h1>
+<p>INEC Censo Ecuador 2022 · GAD Rumiñahui · Corridas Kestrel publicadas del Pita y Santa Clara</p>
+<p class="notice">Estos valores estiman coincidencia espacial con dos escenarios simulados. La exposición admite incertidumbre del modelo hidráulico, del censo y del uso residencial. No equivale a ocupación en tiempo real, daño ni pronóstico oficial.</p>
+<h2>Resultados máximos de 150 minutos</h2>
+<div class="table"><table><thead><tr><th>Corrida</th><th>Residentes estimados</th><th>Viviendas estimadas</th><th>Edificaciones</th><th>Área en unidades (km²)</th><th>Salud</th><th>Educación</th><th>Ejes viales (km)</th><th>Primera detección (min)</th></tr></thead><tbody>
+<tr><th>Pita</th><td>3.468</td><td>1.443</td><td>2.792</td><td>3,345</td><td>1</td><td>8</td><td>34,79</td><td>66</td></tr>
+<tr><th>Santa Clara</th><td>21.374</td><td>8.175</td><td>7.791</td><td>7,743</td><td>4</td><td>29</td><td>103,35</td><td>66</td></tr>
+<tr><th>Ambos</th><td>21.941</td><td>8.424</td><td>8.577</td><td>9,437</td><td>4</td><td>30</td><td>116,61</td><td>66</td></tr>
+</tbody></table></div>
+<p>La unión máxima alcanza unidades con 36.231 residentes vinculados. Estima 20.779 residentes en soportes residenciales alcanzados y 21.941 al prorratear por la superficie residencial expuesta, incluyendo el método alternativo. Del último total, cerca de 443 corresponden a sectores dispersos. El área del cuadro se mide dentro de las unidades censales analizadas. Vías y equipamientos usan el inventario municipal dentro del dominio simulado.</p>
+<h2>Distribución y unión espacial</h2>
+<p>Se vincularon 97.562 residentes con manzanas y 5.249 con los 23 sectores dispersos a partir de los códigos oficiales de 54 localidades. En la cabecera censal 170550 se contabilizaron 102.863 residentes. Quedan 52 con códigos anonimizados sin geometría asignable. La cobertura incluye 1.123 manzanas, 1.063 con registros de población o vivienda, y 19 manzanas alcanzadas sin conteo en la unión máxima. Se pueden consultar los 275 sectores oficiales de Rumiñahui. Los sectores de otras parroquias se muestran como contexto y conservan un valor poblacional no disponible en el módulo.</p>
+<p>La distribución dasimétrica reparte el total por área de huella residencial multiplicada por los pisos municipales registrados. Vincula 18.242 huellas residenciales al menos en parte. Las huellas que cruzan límites se reparten por sus fragmentos. En 85 fragmentos faltan pisos utilizables y su peso se basa en el área de huella. En 213 unidades sin soporte residencial, se prorratea por área censal. Si un empate geométrico impide asignar una superficie a dos bloques, se asigna una vez por identificador. Se resolvieron 174 pares de solapes. Se dio prioridad a manzanas sobre sectores dispersos y, dentro del mismo tipo, a la unidad de menor superficie con desempate por código. Se conservaron los conteos censales. Las fracciones por edad y vivienda aplican el mismo reparto espacial, con supuestos equivalentes.</p>
+<p>Para cada instante muestreado, el cruce utiliza las celdas UTM 17S de 30 m. El modo acumulado usa los estados hasta el minuto seleccionado. El modo máximo usa la envolvente por celda disponible para los 150 minutos. En coincidencias de ambas corridas, la unión se cuenta una vez y se clasifica con el mayor espesor. Las corridas físicas forman soluciones independientes. Las residencias asociadas a soportes alcanzados contabilizan la población estimada del fragmento residencial cuando cualquier parte intersecta la huella. La segunda medida multiplica por la fracción residencial alcanzada. La tercera suma los totales censales vinculados de las unidades censales tocadas.</p>
+<p>La amenaza usa espesor de 5 a menos de 50 cm, de 50 cm a menos de 2 m, y de 2 m o más. Los niveles de exposición de edificaciones usan los porcentajes de huella 0, mayor de 0 a menos de 30, de 30 a menos de 60, de 60 a menos de 90 y de 90 a 100. Son clases descriptivas. El mapa de densidad expresa residentes expuestos estimados por hectárea de unidad cubierta. El ranking localiza las concentraciones calculadas sin aplicar zonas de influencia sobre los cauces.</p>
+<h2>Infraestructura y visualización</h2>
+<p>La red vial se recorta con las celdas activas y consolida coincidencias de los ejes. El inventario de 4.221 ejes corresponde a la capa «Red vial» del plan municipal. Los equipamientos se cuentan por puntos del inventario municipal y por código dentro de cada capa. El cruce con un punto describe su ubicación de referencia. Las huellas comprobadas de un subconjunto de equipamientos se muestran aparte cuando están disponibles.</p>
+<p>Se verificaron 51 estados de espesor y rapidez contra los NetCDF nativos, en cada corrida. Se usan sus componentes de velocidad para orientar visualmente la textura de la mezcla. Cuando se activa la capa de depósitos, se colorea el incremento positivo de cota del lecho de al menos 10 cm donde el espesor fluido es inferior a 5 cm. El depósito se dibuja sobre el terreno de referencia del visor. El sombreado, los perfiles de render y el suavizado operan a nivel gráfico. Los archivos de cálculo y las cotas originales se conservan.</p>
+<h2>Descarga</h2>
+<p>En el panel se pueden exportar GeoJSON, CSV y PNG del estado consultado. El GeoPackage contiene manzanas, sectores dispersos, máximos, puntos de infraestructura, ejes viales y tablas temporales para los tres escenarios. Los GeoTIFF contienen el espesor máximo en cm y el primer minuto muestreado con al menos 5 cm de espesor, con NoData cuando la celda carece de ese valor.</p>
+<ul>
+<li><a data-export="exposicion-censal-sangolqui.gpkg" href="../../data/sangolqui-lahars/poblacion-descargas/exposicion-censal-sangolqui.gpkg">GeoPackage · Exposición censal</a></li>
+<li><a data-export="resumen-temporal-cpv2022.csv" href="../../data/sangolqui-lahars/poblacion-descargas/resumen-temporal-cpv2022.csv">CSV · Resumen temporal</a></li>
+<li><a data-export="espesor-maximo-both.tif" href="../../data/sangolqui-lahars/poblacion-descargas/espesor-maximo-both.tif">GeoTIFF · Ambos recorridos</a> · <a data-export="espesor-maximo-pita.tif" href="../../data/sangolqui-lahars/poblacion-descargas/espesor-maximo-pita.tif">Pita</a> · <a data-export="espesor-maximo-santa.tif" href="../../data/sangolqui-lahars/poblacion-descargas/espesor-maximo-santa.tif">Santa Clara</a></li>
+</ul>
+<h2>Fuentes</h2>
+<p><a href="https://www.ecuadorencifras.gob.ec/documentos/web-inec/bd-censo/5.GUIA_BASE_CPV_2022_v6.pdf">Guía del Censo Ecuador 2022</a> · <a href="https://idgn.ecuadorencifras.gob.ec/server/rest/services/Hosted/Marco_Geoestadistico_2022/FeatureServer">Marco Geoestadístico 2022</a> · <a href="https://geoide.ruminahui.gob.ec/catastro/">Catastro GAD Rumiñahui</a> · <a href="https://geo.ruminahui.gob.ec/serverwebadaptor/rest/services/plan_uso_gestion_suelo_2024_gadmur/MapServer">Plan de uso y gestión del suelo municipal 2024</a></p>
+<script>
+if(!['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&location.protocol!=='file:'){
+ const root='https://raw.githubusercontent.com/stevanjazziel-ui/geoportal-catastro/main/inundaciones-ecuador/data/sangolqui-lahars/poblacion-descargas/';
+ for(const link of document.querySelectorAll('[data-export]'))link.href=root+encodeURIComponent(link.dataset.export);
+}
+</script></body></html>

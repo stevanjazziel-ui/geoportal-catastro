@@ -385,12 +385,14 @@ globalThis.LaharVisual=(()=>{
     in vec3 position3DLow;
     in vec4 color;
     in vec3 cellColor;
-    in vec2 flowPosition;
+    in vec3 flowPosition;
+    in float flowDirection;
     in vec2 cellPosition;
     in vec4 dryEdges;
     in vec4 cutCorners;
     out vec4 v_color;
-    out vec2 v_mud;
+    out vec3 v_mud;
+    flat out float v_direction;
     out vec2 v_cell;
     flat out vec4 v_dryEdges;
     flat out vec4 v_cutCorners;
@@ -398,6 +400,7 @@ globalThis.LaharVisual=(()=>{
     void main(){
      v_color=color;
      v_mud=flowPosition;
+     v_direction=flowDirection;
      v_cell=cellPosition;
      v_dryEdges=dryEdges;
      v_cutCorners=cutCorners;
@@ -406,7 +409,8 @@ globalThis.LaharVisual=(()=>{
     }`,
    fragmentShaderSource:`
     in vec4 v_color;
-    in vec2 v_mud;
+    in vec3 v_mud;
+    flat in float v_direction;
     in vec2 v_cell;
     flat in vec4 v_dryEdges;
     flat in vec4 v_cutCorners;
@@ -425,20 +429,31 @@ globalThis.LaharVisual=(()=>{
     }
     void main(){
      vec2 flow=vec2(v_mud.x+0.34*v_mud.y,0.28*v_mud.y-0.21*v_mud.x);
+     float phase=v_mud.z;
+     float angle=max(0.0,v_direction-1.0)*0.02473695;
+     vec2 axis=vec2(cos(angle),sin(angle));
+     vec2 crossAxis=vec2(-axis.y,axis.x);
+     vec2 transported=vec2(dot(v_mud.xy,axis)*.083-phase*1.8,dot(v_mud.xy,crossAxis)*.46);
+     float directionWeight=step(0.5,v_direction);
      float variation=soilNoise(flow*.046)-0.5;
+     float wetGlint=0.5+0.5*sin(phase+variation*5.0);
      float breadth=max(length(dFdx(flow)),length(dFdy(flow)));
      float sharp=1.0-smoothstep(2.0,12.0,breadth);
      float ribs=soilNoise(vec2(flow.x*.12,flow.y*.64)+variation*1.85);
-     float grains=(soilNoise(v_mud*.42)-0.5)*sharp;
+     float grains=(soilNoise(v_mud.xy*.42)-0.5)*sharp;
+     float fineSilt=(soilNoise(v_mud.xy*.87)-0.5)*sharp;
      vec4 distanceToEdge=vec4(v_cell.y,1.0-v_cell.x,1.0-v_cell.y,v_cell.x);
      float nearestEdge=min(min(distanceToEdge.x,distanceToEdge.y),min(distanceToEdge.z,distanceToEdge.w));
-     float transition=1.0-smoothstep(.06,.25,nearestEdge);
+     float pixelWidth=max(fwidth(v_cell.x),fwidth(v_cell.y));
+     float transition=1.0-smoothstep(.05,.22+min(.12,pixelWidth),nearestEdge);
      vec3 sediment=mix(v_cellColor,v_color.rgb,transition);
-     float streak=soilNoise(vec2(flow.x*.046,flow.y*.38)+variation*1.4)-0.5;
-     float sheen=pow(max(0.0,ribs-.47),2.0)*sharp;
-     vec3 material=sediment*(.94+variation*.25+streak*.28+(ribs-.5)*.23*sharp+grains*.24);
+     float staticStreak=soilNoise(vec2(flow.x*.046,flow.y*.38)+variation*1.4)-0.5;
+     float alignedStreak=soilNoise(transported+variation*.8)-0.5;
+     float streak=mix(staticStreak,alignedStreak,directionWeight*(.8-.52*transition)*sharp);
+     float sheen=pow(max(0.0,ribs-.47),2.0)*sharp*(.72+.28*wetGlint);
+     vec3 material=sediment*(.94+variation*.25+streak*.28+(ribs-.5)*.21*sharp+grains*.24+fineSilt*.08);
      material+=vec3(.23,.24,.25)*sheen;
-     vec4 fade=mix(vec4(1.0),smoothstep(vec4(0.0),vec4(.12),distanceToEdge),v_dryEdges);
+     vec4 fade=mix(vec4(1.0),smoothstep(vec4(0.0),vec4(.09+min(.09,pixelWidth)),distanceToEdge),v_dryEdges);
      vec4 rounded=vec4(roundBank(distanceToEdge.wx),roundBank(distanceToEdge.xy),
       roundBank(distanceToEdge.yz),roundBank(distanceToEdge.zw));
      float bank=fade.x*fade.y*fade.z*fade.w;
