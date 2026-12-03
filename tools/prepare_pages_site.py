@@ -61,6 +61,7 @@ def plan():
   elif name in archived_rain:excluded.append(name)
   elif name in {LAHAR_PREFIX+'referencia-lidar/terreno-lidar-1m.tif',LAHAR_PREFIX+'persona-ventana-espe.webp'}:excluded.append(name)
   elif name.startswith(LAHAR_PREFIX+'poblacion-descargas/'):excluded.append(name)
+  elif name.startswith('inundaciones-ecuador/data/cotopaxi-sur/'):excluded.append(name)
   elif name.startswith('inundaciones-ecuador/analysis/lahars-sangolqui/exposicion-poblacion-pipeline/'):excluded.append(name)
   elif name=='inundaciones-ecuador/vendor/sqljs/sql-wasm.wasm':excluded.append(name)
   elif name.startswith(LAHAR_PREFIX) and name.endswith('.gz') and lahar_payloads is not None and name not in lahar_payloads:excluded.append(name)

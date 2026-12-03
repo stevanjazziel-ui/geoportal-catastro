@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer-when-downgrade">
+  <title>Cotopaxi sur · Lahares hacia Latacunga</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css">
+  <link rel="stylesheet" href="lahars.css?v=20261119-espesores1">
+  <script defer src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js"></script>
+  <script defer src="imagery-config.js?v=20261116-google-osm2"></script>
+  <script defer src="cesium-imagery.js?v=20261116-google1"></script>
+  <script defer src="lahars-visual.js?v=8"></script>
+  <script defer src="lahars-sur.js?v=1"></script>
+</head>
+<body>
+<header><a href="lahars.html">← Sangolquí</a><span>Cotopaxi sur · Latacunga</span><a href="index.html">Atlas Ecuador</a></header>
+<main>
+  <section class="map" aria-label="Mapa 3D de lahares hacia Latacunga">
+    <div id="viewer"></div>
+    <div class="maptop">
+      <button id="overview" disabled>Ver todo</button>
+      <button id="city" disabled>Latacunga</button>
+      <button id="volcano" disabled>Cotopaxi</button>
+      <span id="imageryStatus" role="status">Preparando imagen…</span>
+    </div>
+    <div id="loading" role="status">Cargando terreno y resultados…</div>
+    <div id="picked" hidden aria-live="polite"></div>
+    <div class="legend">
+      <b>ESPESOR VERTICAL CALCULADO</b>
+      <span><i style="background:#ffd47b"></i>5–50 cm</span>
+      <span><i style="background:#f2964c"></i>50 cm–2 m</span>
+      <span><i style="background:#b9502e"></i>2 m o más</span>
+    </div>
+    <div class="timebar">
+      <button id="play" disabled aria-label="Reproducir">▶</button>
+      <div><label for="time" id="timeLabel">0 min desde los aportes</label>
+        <input id="time" type="range" min="0" max="60" value="0" disabled></div>
+      <label><input id="maximum" type="checkbox" disabled> Todo el recorrido</label>
+    </div>
+  </section>
+  <aside>
+    <h1>Cotopaxi sur hacia Latacunga</h1>
+    <p><strong>Escenario exploratorio.</strong> La corrida carece de calibración independiente. Para gestión de emergencias, consulta la cartografía del IG-EPN y las indicaciones de las autoridades.</p>
+    <p id="forcing"></p>
+    <div class="metrics">
+      <div><strong id="area">—</strong><span>Área alcanzada en el dominio</span></div>
+      <div><strong id="depth">—</strong><span>Mayor espesor</span></div>
+      <div><strong id="speed">—</strong><span>Mayor velocidad</span></div>
+      <div><strong id="arrival">—</strong><span>Primer flujo en el transecto de Latacunga</span></div>
+      <div><strong id="peak">—</strong><span>Pico de caudal aproximado en ese transecto</span></div>
+    </div>
+    <p>Toca el flujo para consultar el espesor, la velocidad y el primer registro de 5 cm en esa celda.</p>
+    <p><label><input id="buildings" type="checkbox" disabled> Edificaciones 3D de Cesium</label></p>
+    <p id="buildingStatus" role="status"></p>
+    <p><button id="export" disabled>Descargar serie y controles (CSV)</button></p>
+    <details><summary>Método y alcance</summary>
+      <p>Kestrel 2D, superficie Copernicus GLO-30 y cuatro aportes basados en el escenario E3 de Vera y colaboradores. El cálculo usa una mezcla de densidad efectiva constante, lecho fijo y rugosidad uniforme. Los resultados representan celdas del modelo. Las edificaciones son referencias visuales.</p>
+      <p id="studyComparison"></p>
+      <p><a href="https://scielo.senescyt.gob.ec/scielo.php?pid=S1390-01292019000200061&amp;script=sci_arttext" target="_blank" rel="noopener">Estudio del drenaje sur</a></p>
+      <p><a href="https://igepn.edu.ec/cotopaxi-mapa-de-amenza-volcanica/25032-mapa-amenaza-volcanica-cotopaxi-sur-2016" target="_blank" rel="noopener">Mapa oficial del IG-EPN</a></p>
+      <p><a id="manifest" href="data/cotopaxi-sur/scenario.json">Parámetros y comprobaciones de la corrida</a></p>
+      <p><a id="depthRaster" href="data/cotopaxi-sur/espesor-maximo-m.tif">Descargar espesor máximo (GeoTIFF)</a> ·
+        <a id="arrivalRaster" href="data/cotopaxi-sur/primer-registro-s.tif">Descargar primer registro (GeoTIFF)</a></p>
+    </details>
+  </aside>
+</main>
+</body></html>
