@@ -44,6 +44,14 @@
 .wind-icon { pointer-events: none; color: #fff; text-align: center; font: bold 13px/14px system-ui; }
 .wind-arrow { display: block; }
 .enso-month:not([hidden]) { display: inline-flex; align-items: center; gap: .35rem; }
+#gauges-controls:not([hidden]) { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; }
+#gauges-panel { border-block: 1px solid #dbe7e2; padding: .75rem 0; margin: .85rem 0; font-size: .84rem; }
+#gauges-panel h3, #gauges-panel p { margin: 0 0 .4rem; }
+#gauges-result { font-weight: 700; color: #174856; }
+#gauges-table { width: 100%; border-collapse: collapse; margin: .65rem 0; }
+#gauges-table caption { text-align: left; font-weight: 700; padding-bottom: .25rem; }
+#gauges-table th, #gauges-table td { border-bottom: 1px solid #dbe7e2; text-align: right; padding: .25rem; }
+#gauges-table th:first-child, #gauges-table td:first-child { text-align: left; }
 @media (max-width: 700px) {
   .topbar { overflow-x: auto; }
   .topbar > * { flex-shrink: 0; }

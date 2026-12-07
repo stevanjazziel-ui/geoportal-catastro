@@ -8,7 +8,16 @@ function cesiumStart(){
  window.EcuadorImagery.connect(cesiumView,C);
  cesiumView.scene.screenSpaceCameraController.minimumZoomDistance=10;
  cesiumView.homeButton.viewModel.command.beforeExecute.addEventListener(e=>{e.cancel=true;cesiumCity=null;drawCesiumTerrain();});
- cesiumView.screenSpaceEventHandler.setInputAction(ev=>{const p=cesiumView.scene.pick(ev.position);if(p?.id?.cityId)selectCity(p.id.cityId,true);},C.ScreenSpaceEventType.LEFT_CLICK);
+ cesiumView.screenSpaceEventHandler.setInputAction(ev=>{if(ensoSelect.value==='gauges'){
+    const ray=cesiumView.camera.getPickRay(ev.position);
+    const coordinate=ray&&cesiumView.scene.globe.pick(ray,cesiumView.scene);
+    if(coordinate){
+      const point=C.Cartographic.fromCartesian(coordinate);
+      selectGaugePoint(C.Math.toDegrees(point.latitude),C.Math.toDegrees(point.longitude));
+    }
+    return;
+  }const p=cesiumView.scene.pick(ev.position);if(p?.id?.cityId)selectCity(p.id.cityId,true);},C.ScreenSpaceEventType.LEFT_CLICK);
+ if(ensoSelect.value==='gauges')syncGaugeGlobe(cesiumView);
  return cesiumView;
 }
 function drawCesiumTerrain(){
