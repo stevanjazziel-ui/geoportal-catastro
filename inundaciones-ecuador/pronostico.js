@@ -1,3 +1,14 @@
+async function loadAtlasData(path) {
+  const response = await fetch(path, {signal: AbortSignal.timeout(15000)});
+  if (!response.ok) throw new Error(`Datos no disponibles (${response.status})`);
+  if (!path.endsWith('.gz')) return response.json();
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const body = new Blob([bytes]).stream();
+  const decoded = bytes[0] === 31 && bytes[1] === 139
+    ? body.pipeThrough(new DecompressionStream('gzip')) : body;
+  return new Response(decoded).json();
+}
+
 function connectAtlasForecast(cities, selectCity) {
   const find = id => document.getElementById(`forecast-${id}`);
   const from = find('from'), to = find('to'), refresh = find('refresh');
@@ -216,10 +227,7 @@ function connectAtlasForecast(cities, selectCity) {
   });
   document.getElementById('enso-layer').addEventListener('change', stop);
 
-  fetch('data/pronostico-gfs.json').then(response => {
-    if (!response.ok) throw new Error('Sin copia local');
-    return response.json();
-  }).then(load).catch(() => {
+  loadAtlasData('data/pronostico-gfs.json.gz').then(load).catch(() => {
     status.textContent = 'No hay una copia local. Puedes consultar el servicio con Actualizar pronóstico.';
   }).finally(() => { refresh.disabled = false; });
 

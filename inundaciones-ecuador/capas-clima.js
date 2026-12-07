@@ -18,16 +18,10 @@ const windColors = ['#668992', '#318978', '#cc822f', '#934793'];
 const windNumber = new Intl.NumberFormat('es-EC', {maximumFractionDigits: 1});
 const era5Raster = {
   id: 'era5-202610', bounds: [-100.08, -11.04, -73.92, 7.08],
-  local: 'data/era5-sst-202610-mercator.png', globe: 'data/era5-sst-202610-geografico.png',
+  local: 'data/era5-sst-202610-geografico.png', globe: 'data/era5-sst-202610-geografico.png',
   credit: 'Contains modified Copernicus Climate Change Service information 2026 · C3S/ECMWF',
 };
 let cfsData, windData, lastForecastDay;
-
-async function loadAtlasData(path) {
-  const response = await fetch(path, {signal: AbortSignal.timeout(15000)});
-  if (!response.ok) throw new Error(`Datos no disponibles (${response.status})`);
-  return response.json();
-}
 
 async function refreshWind(cities) {
   const batches = [];

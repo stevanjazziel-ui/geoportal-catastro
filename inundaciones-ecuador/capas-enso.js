@@ -126,7 +126,7 @@ async function renderEnsoLayer() {
     if (clock) {
       if (key === 'wind' && !windData) {
         ensoStatus.textContent = 'Cargando viento GFS…';
-        windPending ??= loadAtlasData('data/viento-gfs.json').then(saved =>
+        windPending ??= loadAtlasData('data/viento-gfs.json.gz').then(saved =>
           Date.now() - Date.parse(saved.retrieved_at) < 86400000 ? saved : refreshWind(catalog).catch(() => saved));
         windData = await windPending;
         if (ticket !== layerSelection) return;
@@ -158,7 +158,7 @@ async function renderEnsoLayer() {
     } else if (regional) {
       ensoStatus.textContent = 'Cargando capa climática…';
       if (seasonal) {
-        climatePending ??= loadAtlasData('data/cfsv2.json');
+        climatePending ??= loadAtlasData('data/cfsv2.json.gz');
         cfsData = await climatePending;
         if (ticket !== layerSelection) return;
         const data = cfsData[key];
