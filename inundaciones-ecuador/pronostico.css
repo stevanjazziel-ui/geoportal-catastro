@@ -1,0 +1,47 @@
+#forecast-panel {
+  border-block: 1px solid #dbe7e2;
+  padding: 12px 0;
+  margin: 14px 0;
+  font-size: .84rem;
+}
+#forecast-panel summary { font-weight: 700; cursor: pointer; }
+#forecast-panel p { margin: .55rem 0; }
+.forecast-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+.forecast-filters label { display: grid; gap: .25rem; }
+.forecast-filters input { width: 100%; min-width: 0; padding: .35rem; font: inherit; }
+.forecast-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .65rem; }
+#forecast-panel button { font: inherit; cursor: pointer; }
+#forecast-table { width: 100%; border-collapse: collapse; }
+#forecast-table caption { text-align: left; font-weight: 700; padding-bottom: .25rem; }
+#forecast-table th, #forecast-table td { padding: .28rem .15rem; border-bottom: 1px solid #dbe7e2; }
+#forecast-table th:first-child { text-align: left; }
+#forecast-table th:not(:first-child), #forecast-table td { text-align: right; }
+#forecast-table button { border: 0; background: none; color: #195b61; padding: 0; text-decoration: underline; text-align: left; }
+.enso-layers { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; padding: .45rem .8rem; background: #f4f8f6; font-size: .78rem; }
+.enso-layers label { font-weight: 700; }
+.enso-layers select { max-width: 100%; padding: .25rem; font: inherit; }
+#enso-rain-legend:not([hidden]) { display: inline-flex; flex-wrap: wrap; gap: .5rem; }
+#enso-rain-legend span::before { content: ''; display: inline-block; width: .65rem; height: .65rem; margin-right: .22rem; border-radius: 50%; background: var(--swatch); }
+#forecast-map-controls:not([hidden]) {
+  flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem;
+}
+#forecast-map-controls button, .forecast-actions button {
+  background: #fff; color: #173f43; padding: .3rem .55rem; border: 1px solid #aac5bf;
+  border-radius: 5px; font: inherit; cursor: pointer;
+}
+#forecast-map-controls button:disabled { opacity: .65; cursor: default; }
+.forecast-day-control { display: flex; flex: 1 1 12rem; align-items: center; gap: .5rem; }
+.forecast-day-control output { min-width: 4.5em; }
+.forecast-day-control input { flex: 1; min-width: 5rem; }
+.enso-opacity:not([hidden]) { display: inline-flex; align-items: center; gap: .35rem; }
+.enso-opacity input { width: 6rem; }
+#enso-satellite-legend { width: auto; max-width: min(100%, 21rem); max-height: 3rem; object-fit: contain; }
+.forecast-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+#forecast-hourly { padding: .55rem 0; }
+#forecast-bars { display: flex; padding: 0 0 .15rem; margin: .4rem 0; overflow-x: auto; list-style: none; }
+#forecast-bars li { display: flex; position: relative; flex: 1 0 1.15rem; height: 5rem; align-items: end; justify-content: center; font-size: .67rem; }
+#forecast-bars li::before { content: ''; position: absolute; inset-inline: .18rem; bottom: 1.1rem; height: calc(var(--rain-height) * .75); background: #247e99; border-radius: 2px 2px 0 0; }
+@media (max-width: 700px) {
+  .topbar { overflow-x: auto; }
+  .topbar > * { flex-shrink: 0; }
+}

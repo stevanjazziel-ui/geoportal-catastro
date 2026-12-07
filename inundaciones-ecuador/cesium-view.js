@@ -45,6 +45,7 @@ function drawCesiumTerrain(){
   for(const c of catalog)v.entities.add({cityId:c.id,name:c.name,position:C.Cartesian3.fromDegrees(c.lon,c.lat,(c.elevation_median||0)+30),point:{pixelSize:c.id===selected.id?9:6,color:C.Color.fromCssColorString(colors[c.priority]),outlineColor:C.Color.WHITE,outlineWidth:2,disableDepthTestDistance:Number.POSITIVE_INFINITY},label:{text:c.name,font:'12px sans-serif',pixelOffset:new C.Cartesian2(0,-17),showBackground:true,distanceDisplayCondition:new C.DistanceDisplayCondition(0,200000)}});
   v.camera.flyToBoundingSphere(geometry.boundingSphere,{duration:0,offset:new C.HeadingPitchRange(0,-.75,geometry.boundingSphere.radius*2.8)});cesiumCity=selected.id;
  }
+ syncEnsoCesium(v);
  v.resize();v.scene.requestRender();
  const hint=document.querySelector('.terrainhint');hint.textContent='Agua azul semitransparente Â· celdas simuladas ~153 m Â· terreno regional sin calibraciÃ³n';
 }

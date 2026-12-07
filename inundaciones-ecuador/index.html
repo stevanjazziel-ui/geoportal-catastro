@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173f43"><meta name="description" content="Atlas exploratorio de susceptibilidad a inundaciones en 38 ciudades de Ecuador, con terreno real y simulaciones de lluvia 3D sin calibrar."><title>Ecuador · Atlas de inundaciones</title><link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css?v=20261112-c1"><link rel="stylesheet" href="simulation-style.css?v=20261112-c1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.105.2/Build/Cesium/Widgets/widgets.css"></head>
+<head><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#173f43"><meta name="description" content="Atlas exploratorio de susceptibilidad a inundaciones en 38 ciudades de Ecuador, con terreno real y simulaciones de lluvia 3D sin calibrar."><title>Ecuador · Atlas de inundaciones</title><link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css?v=20261112-c1"><link rel="stylesheet" href="simulation-style.css?v=20261112-c1"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.105.2/Build/Cesium/Widgets/widgets.css"><link rel="stylesheet" href="pronostico.css?v=20261207-evolucion"></head>
 <body>
 <header class="topbar"><a class="brand" href="./" aria-label="Inicio del atlas"><span class="brandmark">≈</span><span>ECUADOR <b>Agua y territorio</b></span></a><div class="titlebar">Atlas de inundaciones <span class="version">01 / CIUDADES</span></div><a href="riobamba.html" class="textbtn">Riobamba · modelo local 3D ↗</a><a href="lahars.html" class="textbtn">Sangolquí · lahares 3D ↗</a><a href="datos-hidraulicos.html" class="textbtn">Datos hidráulicos ↗</a><button id="methodBtn" class="textbtn">Metodología ↗</button></header>
 <main class="workspace">
@@ -13,6 +13,38 @@
 </aside>
 <section class="mapworkspace" aria-label="Visor geográfico">
  <div class="maptop"><div class="viewtabs" role="group" aria-label="Tipo de vista"><button id="mapTab" class="active">Mapa 2D</button><button id="terrainTab">Relieve 3D <span>↗</span></button></div><div class="mapactions"><button id="nationalBtn" title="Ver todas las localidades">⌖ Ecuador</button><button id="exportBtn" title="Descargar tabla filtrada">↓ CSV</button><button id="fullBtn" title="Pantalla completa">⛶</button></div></div>
+ <div class="enso-layers">
+  <label for="enso-layer">Capas meteorológicas</label>
+  <select id="enso-layer">
+   <option value="">Ninguna</option>
+   <option value="rain">Lluvia GFS por localidad</option>
+   <option value="color">MODIS · Color real</option>
+   <option value="temperature">MODIS · Temperatura de la superficie</option>
+   <option value="vegetation">MODIS · Vegetación (NDVI de 8 días)</option>
+   <option value="cloud">MODIS · Fracción de nubes</option>
+  </select>
+  <span id="enso-status" role="status"></span>
+  <label class="enso-opacity" hidden>Opacidad <input id="enso-opacity" type="range" min="0" max="100" value="78" aria-valuetext="78 %"></label>
+  <a id="enso-product" target="_blank" rel="noopener" hidden>Ficha de la capa NASA ↗</a><img id="enso-satellite-legend" alt="" referrerpolicy="no-referrer" hidden>
+  <span id="enso-rain-legend" aria-label="Escala de lluvia prevista en milímetros" hidden>
+   <span style="--swatch:#809caa">&lt;5</span>
+   <span style="--swatch:#238ba3">5–&lt;20</span>
+   <span style="--swatch:#2856b6">20–&lt;50</span>
+   <span style="--swatch:#55278c">≥50 mm</span>
+  </span>
+  <div id="forecast-map-controls" hidden>
+   <label for="forecast-metric">Mostrar</label>
+   <select id="forecast-metric" disabled>
+    <option value="daily">Lluvia del día</option>
+    <option value="total">Acumulado del intervalo</option>
+    <option value="peak">Día más lluvioso del intervalo</option>
+   </select>
+   <button type="button" id="forecast-play" disabled>▶ Reproducir lluvia</button>
+   <label class="forecast-day-control"><output id="forecast-day" for="forecast-timeline">—</output>
+    <input id="forecast-timeline" type="range" min="0" max="0" value="0" aria-label="Fecha del pronóstico" disabled>
+   </label>
+  </div>
+ </div>
  <div class="canvaswrap"><div id="map"></div><div id="terrain" hidden><div id="plot"></div><div id="imageryStatus" role="status" style="position:absolute;left:12px;top:12px;padding:7px 10px;background:#ffffffde;border-radius:6px;font-size:11px;z-index:3;pointer-events:none">Imagen 3D: preparando…</div><div class="terrainhint">Arrastra para rotar · rueda para acercar · cotas en metros</div></div>
  <div class="mapcaption"><span class="statusdot"></span><span id="viewCaption">38 localidades · cobertura nacional inicial</span></div>
  <div class="basemaps" id="basemaps"><button id="baseLight" class="active">Cartografía</button><button id="baseSatellite">Satélite</button><button id="baseTopo">Relieve</button></div>
@@ -25,6 +57,36 @@
 <aside class="detail" id="detail" aria-label="Ficha de la localidad">
  <div class="detailtop"><span class="eyebrow">LOCALIDAD SELECCIONADA</span><span id="cityNumber" class="counter">01 / 38</span></div><h2 id="cityName">Guayaquil</h2><p id="cityPlace" class="cityplace">Guayas · Costa</p><div id="priorityBadge" class="badge">Cargando</div>
  <div class="readout"><span>Terreno con condiciones favorables</span><div><strong id="highPct">—</strong><span>de la superficie terrestre<br>de la ventana estudiada</span></div><div class="stackbar" id="stackbar"></div><div class="readoutfoot"><span id="highArea">— km²</span><span id="landArea">— km² terrestres</span></div></div>
+ <details id="forecast-panel">
+  <summary>Pronóstico de lluvia y El Niño</summary>
+  <p>Lluvia diaria NOAA GFS por punto · hasta 16 días. Los escenarios del atlas se calculan por separado.</p>
+  <div class="forecast-filters">
+   <label>Desde<input id="forecast-from" type="date" disabled></label>
+   <label>Hasta<input id="forecast-to" type="date" disabled></label>
+  </div>
+  <div class="forecast-controls">
+   <label><input id="forecast-national" type="checkbox" disabled> Comparar localidades</label>
+   <button id="forecast-refresh" class="textbtn" type="button" disabled>Actualizar pronóstico</button>
+  </div>
+  <p id="forecast-status" class="small" role="status">Cargando pronóstico…</p>
+  <p id="forecast-summary"></p>
+  <div class="forecast-actions">
+   <button id="forecast-terrain" type="button">Ver lluvia y susceptibilidad del terreno</button>
+   <button id="forecast-simulation" type="button">Abrir simulación exploratoria en 3D</button>
+  </div>
+  <details id="forecast-hourly">
+   <summary>Lluvia por hora (mm/h)</summary>
+   <p id="forecast-hourly-status" class="small" role="status"></p>
+   <ol id="forecast-bars" aria-label="Lluvia de cada hora en Ecuador"></ol>
+  </details>
+  <table id="forecast-table" hidden>
+   <caption id="forecast-caption"></caption>
+   <thead><tr><th id="forecast-column" scope="col">Fecha</th><th id="forecast-rain" scope="col">Lluvia</th><th id="forecast-total" scope="col" hidden>Acumulado</th></tr></thead>
+   <tbody id="forecast-rows"></tbody>
+  </table>
+  <p class="small">Anomalías semanales del océano al 2 dic 2026: Niño 1+2 <strong>+6,4 °C</strong> y Niño 3.4 <strong>+3,5 °C</strong>.</p>
+  <p class="small"><a href="https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for" target="_blank" rel="noopener">Serie semanal NOAA</a> · <a href="https://open-meteo.com/en/docs/gfs-api" target="_blank" rel="noopener">Pronóstico GFS</a> · <a href="https://monitoreo-enso-ecuador-jg9uvyevfxzzzbyyukqhhn.streamlit.app/" target="_blank" rel="noopener">Monitor ENSO de referencia</a></p>
+ </details>
  <div class="metricgrid"><div><span>Resolución del terreno</span><strong id="resolution">—</strong></div><div><span>Altitud mediana</span><strong id="elevation">—</strong></div><div><span>Pendiente mediana</span><strong id="slope">—</strong></div><div><span>Cobertura del cálculo</span><strong id="coverage">—</strong></div></div>
  <div class="interpretation"><span class="eyebrow">CÓMO LEER ESTE RESULTADO</span><p id="interpretation">Preparando la ficha…</p><p class="small">El recuadro representa el entorno del punto GeoNames; no es el límite de la ciudad ni del cantón.</p></div>
  <section class="scenario"><div class="sectiontitle"><h3>Explorar el agua</h3><span class="pill">ESCENARIO</span></div><p>Incremento hipotético sobre el drenaje derivado del terreno.</p><div class="sliderhead"><label for="waterLevel">Nivel relativo</label><strong><output id="waterOutput">0,0</output> <small>m</small></strong></div><input id="waterLevel" type="range" min="0" max="5" step="0.5" value="0" aria-label="Incremento hipotético del agua en metros"><div class="sliderticks"><span>Sin escenario</span><span>+2,5 m</span><span>+5 m</span></div><div class="scenarioresult"><span>Superficie del escenario</span><strong id="scenarioArea">Desactivado</strong></div><button id="view3dBtn" class="primary">Explorar relieve en 3D <span>↗</span></button><p class="small warning">No es un pronóstico ni una simulación hidráulica. No incluye lluvia, caudales, mareas, alcantarillado o defensas.</p></section>
@@ -32,5 +94,5 @@
 </aside>
 </main>
 <dialog id="methodDialog"><div class="dialoghead"><span class="eyebrow">MÉTODO · VERSIÓN 1.0</span><button id="closeDialog" aria-label="Cerrar metodología">×</button></div><h2>Una lectura del terreno.<br>Con sus límites a la vista.</h2><p class="lead">El atlas identifica condiciones topográficas compatibles con acumulación de agua. Se aplica el mismo procedimiento a las 38 localidades; no asigna porcentajes de probabilidad de inundación.</p><div class="methodsteps"><section><b>01</b><div><h3>Localidades y terreno real</h3><p>30 localidades continentales de mayor población registrada en GeoNames, más capitales provinciales y nacional. La población orienta la selección; no representa el censo actual ni población expuesta. Teselas Mapzen/Terrain Tiles a zoom 11 (~76 m). Se analiza una ventana de 128 × 128 celdas (~9,8 km de lado) con un margen de cálculo de 32 celdas.</p></div></section><section><b>02</b><div><h3>Derivar el drenaje</h3><p>Condicionamiento de depresiones por priority-flood, dirección D8 y acumulación de flujo. Se define una red exploratoria donde el área contribuyente supera 1 km², y se calcula la altura sobre ese drenaje (HAND). Es una red derivada; no un levantamiento de ríos. El borde de la ventana limita el aporte de las cuencas.</p></div></section><section><b>03</b><div><h3>Clasificar y priorizar</h3><p>Terreno favorable alto: HAND ≤ 5 m y pendiente ≤ 5°. Moderado: HAND ≤ 15 m y pendiente ≤ 12°, excluyendo la clase alta. Menor: el resto evaluable. Sin estimación: rutas sin canal derivado. Cotas ≤ 0 m quedan fuera del denominador; no son una máscara verificada de océano. Los fallos de descarga no se convierten en elevación cero.</p><p>Prioridad alta si ≥ 30 % del terreno de la ventana está en clase alta; media entre 10 y 30 %; localizada por debajo de 10 %. Con cobertura &lt; 60 %, la prioridad queda sin datos. Son umbrales exploratorios de selección de estudios, no calibrados con daños.</p></div></section><section><b>04</b><div><h3>Explorar en 3D, sin confundir con predecir</h3><p>La superficie 3D usa las cotas reales. El control de agua selecciona celdas con HAND inferior al incremento y representa una lámina exploratoria. No resuelve conservación de masa, velocidad, caudales ni evolución temporal. No simula deslizamientos, tsunamis ni inundación costera por mareas. El terreno regional no resuelve calles, bordillos o drenaje urbano.</p></div></section></div><div class="methodnotice">Una prioridad localizada no significa que una ciudad esté libre de inundaciones. La estimación no ha sido validada contra huellas observadas. Para modelado hidráulico se requieren terreno adecuado, cauces, estructuras, condiciones de borde y calibración local.</div><h3>Fuentes y próximos pasos</h3><ul class="sourcelinks"><li><a href="https://download.geonames.org/export/dump/" target="_blank" rel="noopener">GeoNames · datos de localidades (CC BY 4.0) ↗</a></li><li><a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Mapzen / Terrain Tiles · catálogo de elevaciones ↗</a></li><li><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Atribución y procedencia de elevaciones ↗</a></li><li><a href="https://www.gestionderiesgos.gob.ec/sitrep-afectaciones-por-lluvias-2025-2026/" target="_blank" rel="noopener">SNGR · informes oficiales (consulta externa, no validación del atlas) ↗</a></li><li><a href="https://www.hec.usace.army.mil/confluence/rasdocs" target="_blank" rel="noopener">HEC-RAS · referencia para la siguiente fase hidráulica ↗</a></li></ul><p class="small">Mapa base: © OpenStreetMap y © CARTO. Imagen satelital: © Esri y proveedores. Este atlas no emite alertas oficiales. Descarga los resultados y el código desde <a href="https://github.com/stevanjazziel-ui/geoportal-catastro/tree/main/inundaciones-ecuador" target="_blank" rel="noopener">GitHub ↗</a>.</p></dialog>
-<div id="toast" role="status" hidden></div><script src="vendor/leaflet.js"></script><script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.105.2/Build/Cesium/";</script><script src="https://cdn.jsdelivr.net/npm/cesium@1.105.2/Build/Cesium/Cesium.js"></script><script src="app.js?v=20261117-osm1"></script><script src="simulations.js?v=20261112-c1"></script>
-<script src="imagery-config.js?v=20261112-bing1"></script><script src="cesium-imagery.js?v=20261112-bing1"></script><script src="cesium-view.js?v=20261112-bing1"></script></body></html>
+<div id="toast" role="status" hidden></div><script src="vendor/leaflet.js"></script><script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.105.2/Build/Cesium/";</script><script src="https://cdn.jsdelivr.net/npm/cesium@1.105.2/Build/Cesium/Cesium.js"></script><script src="pronostico.js?v=20261207-evolucion"></script><script src="app.js?v=20261207-pronostico"></script><script src="capas-enso.js?v=20261207-evolucion"></script><script src="simulations.js?v=20261112-c1"></script>
+<script src="imagery-config.js?v=20261112-bing1"></script><script src="cesium-imagery.js?v=20261112-bing1"></script><script src="cesium-view.js?v=20261207-capas"></script></body></html>
