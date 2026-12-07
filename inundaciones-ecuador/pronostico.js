@@ -121,7 +121,7 @@ function connectAtlasForecast(cities, selectCity) {
     const caption = metric.value === 'daily' ? `Lluvia prevista · ${labelDay(activeDay)}`
       : metric.value === 'total' ? `Acumulado previsto · ${interval}`
       : `Día más lluvioso · ${interval}`;
-    document.dispatchEvent(new CustomEvent('atlas-forecast', {detail: {samples, caption}}));
+    document.dispatchEvent(new CustomEvent('atlas-forecast', {detail: {samples, caption, day: activeDay}}));
     find('day').textContent = labelDay(activeDay);
     timeline.setAttribute('aria-valuetext', labelDay(activeDay));
     timeline.disabled = play.disabled = days.length < 2 || metric.value !== 'daily';
@@ -249,6 +249,7 @@ function connectAtlasForecast(cities, selectCity) {
         });
       }));
       load({ series: Object.fromEntries(forecasts.flat()), retrieved_at: new Date().toISOString() });
+      document.dispatchEvent(new Event('atlas-forecast-refresh'));
     } catch {
       status.textContent = `No se pudo actualizar el pronóstico. ${coverage}`.trim();
     } finally {
