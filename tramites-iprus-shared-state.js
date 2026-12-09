@@ -1,7 +1,7 @@
 window.TRAMITES_IPRUS_SHARED_STATE = {
   "title": "TRAMITES IPRUS SHARED STATE",
   "sourceDate": "2026-09-07T09:01:31",
-  "generatedAt": "2026-09-07T14:12:25.573Z",
+  "generatedAt": "2026-12-09T15:51:02.956Z",
   "syncVersion": 2,
   "assignments": {
     "GADMR--2026-0465-IPRUS-ZNP": "Fausto Lopez",
@@ -2397,14 +2397,6 @@ window.TRAMITES_IPRUS_SHARED_STATE = {
         "tramiteNumber": "1211662",
         "sourceType": "legacy-assignments"
       },
-      "GADMR--2026-0457-IPRUS-ZNP": {
-        "assignee": "Fausto Lopez",
-        "updatedAt": "2026-07-27T13:51:45.954Z",
-        "sourceRecordId": "GADMR--2026-0457-IPRUS-ZNP",
-        "recordCode": "GADMR--2026-0457-IPRUS-ZNP",
-        "tramiteNumber": "1212771",
-        "sourceType": "legacy-assignments"
-      },
       "GADMR--2026-0479-IPRUS-ZNP": {
         "assignee": "Miriam Guisha",
         "updatedAt": "2026-08-13T17:07:14.940Z",
@@ -2435,6 +2427,14 @@ window.TRAMITES_IPRUS_SHARED_STATE = {
         "sourceRecordId": "GADMR--2026-0435-IPRUS-ZNP",
         "recordCode": "GADMR--2026-0435-IPRUS-ZNP",
         "tramiteNumber": "1209290",
+        "sourceType": "legacy-assignments"
+      },
+      "GADMR--2026-0457-IPRUS-ZNP": {
+        "assignee": "Fausto Lopez",
+        "updatedAt": "2026-07-27T13:51:45.954Z",
+        "sourceRecordId": "GADMR--2026-0457-IPRUS-ZNP",
+        "recordCode": "GADMR--2026-0457-IPRUS-ZNP",
+        "tramiteNumber": "1212771",
         "sourceType": "legacy-assignments"
       },
       "GADMR--2026-0440-IPRUS-ZNP": {
