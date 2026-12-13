@@ -375,7 +375,7 @@ globalThis.LaharVisual=(()=>{
   return totals;
  }
 
- function flowAppearance(C){
+ function flowAppearance(C,natural=false){
   return new C.PerInstanceColorAppearance({
    flat:true,translucent:true,closed:false,
    renderState:{depthTest:{enabled:true},depthMask:false,cull:{enabled:false}},
@@ -453,6 +453,24 @@ globalThis.LaharVisual=(()=>{
      float sheen=pow(max(0.0,ribs-.47),2.0)*sharp*(.72+.28*wetGlint);
      vec3 material=sediment*(.94+variation*.25+streak*.28+(ribs-.5)*.21*sharp+grains*.24+fineSilt*.08);
      material+=vec3(.23,.24,.25)*sheen;
+     if(${natural?'true':'false'}){
+      // Convert the three original depth swatches with barycentric weights.
+      vec2 diff=sediment.rg*255.0-vec2(185.,80.);
+      float shallow=clamp((57.*diff.y-70.*diff.x)/2624.,0.,1.);
+      float medium=clamp((diff.x-70.*shallow)/57.,0.,1.-shallow);
+      vec3 earth=(vec3(197.,170.,132.)*shallow+vec3(146.,112.,80.)*medium+
+                  vec3(89.,66.,56.)*(1.-shallow-medium))/255.;
+      float warp=soilNoise(v_mud.xy*.073+variation*2.)-.5;
+      vec2 eddy=mix(v_mud.xy*.33,transported,directionWeight*(1.-transition));
+      float ridge=soilNoise(eddy*1.65+warp*2.8+streak)-.5;
+      float churn=(ridge*.65+grains*.35)*sharp;
+      vec2 slope=vec2(dFdx(churn),dFdy(churn))/max(.12,breadth);
+      vec3 normalMud=normalize(vec3(-slope*1.8,1.));
+      float gloss=pow(max(dot(normalMud,normalize(vec3(-.35,.23,1.))),0.),22.);
+      float ripple=clamp(dot(normalMud,normalize(vec3(-.53,.41,.74))),0.,1.);
+      material=earth*(.81+.25*ripple+.32*variation+.34*streak+.38*churn+.14*fineSilt);
+      material+=vec3(.18,.19,.19)*gloss*sharp*(.55+.45*wetGlint);
+     }
      vec4 fade=mix(vec4(1.0),smoothstep(vec4(0.0),vec4(.09+min(.09,pixelWidth)),distanceToEdge),v_dryEdges);
      vec4 rounded=vec4(roundBank(distanceToEdge.wx),roundBank(distanceToEdge.xy),
       roundBank(distanceToEdge.yz),roundBank(distanceToEdge.zw));

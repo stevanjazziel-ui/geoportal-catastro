@@ -518,6 +518,9 @@
   if(waterMesh){viewer.scene.primitives.remove(waterMesh);waterMesh=null;}
   const visible=Boolean(data)&&$('flow').checked&&(population?.showsSimulation()??true);
   const all=$('maximum').checked;
+  const natural=!all && $('mudFinish').checked;
+  const tones=natural?['#c5aa84','#927050','#594238']:['#ffd47b','#f2964c','#b9502e'];
+  $('ordinaryLegend').querySelectorAll('i').forEach((el,i)=>el.style.background=tones[i]);
   drawDeposits(visible,all);
   for(const entity of viewer.entities.values){
    if(entity.name==='Alcance en el San Pedro durante 150 minutos')entity.show=all&&visible;
@@ -582,7 +585,7 @@
    },indices:new Uint32Array(indices),primitiveType:C.PrimitiveType.TRIANGLES,
    boundingSphere:C.BoundingSphere.fromVertices(p)});
    waterMesh=viewer.scene.primitives.add(new C.Primitive({geometryInstances:new C.GeometryInstance({geometry}),
-    appearance:LaharVisual.flowAppearance(C),asynchronous:false,allowPicking:false}));
+    appearance:LaharVisual.flowAppearance(C,natural),asynchronous:false,allowPicking:false}));
   }viewer.scene.requestRender();
  }
  function update(){
@@ -770,7 +773,7 @@
     vec3 n=normalize(v_normal);
     float solar=max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0);
     float bounce=0.035*max(0.0,1.0-abs(n.z));
-    float light=0.54+0.43*solar+bounce;
+    float light=0.49+0.52*solar+bounce;
     if(closeup)light=0.47+0.53*pow(max(dot(n,normalize(vec3(-0.52,-0.37,0.77))),0.0),0.82);
     czm_materialInput exposureInput;
     exposureInput.st=vec2(-2.0-(mod(v_exposureSlot,256.0)+0.5)/256.0,
@@ -796,13 +799,19 @@
      float seam=band(v_surface.y/.83,.042,.025)*nearRoof*.11;
      vec3 sampledRoof=clamp((aerial.diffuse-0.40)*1.055+0.40,0.0,1.0);
      vec3 roof=mix(v_roof*(0.95+grain+wear-seam),sampledRoof,step(1.0,v_roofRegion.z)*detail*0.97*aerial.alpha);
-     if(closeup){
+     if(closeup || nearRoof>.01){
       float fine=1.0-smoothstep(.07,.23,length(fwidth(v_surface.xy)));
       float aggregate=(noise(v_surface.xy*17.0)-.5)*.13*fine;
       float mottling=(noise(v_surface.xy*2.5)-.5)*.11*nearRoof;
       float slopeLight=pow(clamp(n.z,0.0,1.0),5.0);
       roof*=.96+aggregate+mottling+.055*slopeLight;
-      roof*=.82+.18*light;
+      roof*=.76+.24*light;
+      // Keep measured aerial color. Add grazing highlights only to unresolved finishes.
+      float fallback=1.0-step(1.0,v_roofRegion.z)*aerial.alpha;
+      float corrugation=cos(39.27*v_surface.y)*fine*nearRoof;
+      roof*=1.0+fallback*(.075*corrugation-.16*seam);
+      float glancing=1.0-clamp(abs(dot(normalize(v_normalEC),normalize(v_positionEC))),0.0,1.0);
+      roof+=vec3(.10,.12,.14)*glancing*glancing*nearRoof*(.3+.7*fallback);
      }
      out_FragColor=czm_gammaCorrect(vec4(mix(roof*(0.93+0.07*light),thematic,theme.alpha),1.0));
      return;
@@ -850,7 +859,8 @@
     facade=mix(facade,glass,windows*(0.97-0.58*windowFrame));
     facade=mix(facade,plaster*.63,sill*.81);
     facade*=mix(0.72,1.0,smoothstep(0.0,1.12,wall.y));
-    if(closeup){
+    if(closeup || detail>.01){
+     vec3 farFinish=facade;
      float fine=1.0-smoothstep(.045,.22,length(fwidth(wall)));
      float roughness=(noise(wall*17.0)-.5)*.16*fine+(noise(wall*2.8)-.5)*.09;
      float runoff=noise(vec2(wall.x*3.0,wall.y*.24)+seed*31.0);
@@ -870,6 +880,16 @@
      float lintel=band(panel.y-.245,.030,aa.y)*band(panel.x,width+.04,aa.x)*permitted*detail;
      facade=mix(facade,plaster*.79,lintel*.48);
      facade*=mix(.63,1.0,smoothstep(0.0,.55,wall.y));
+     // Recessed glazing, sky reflection and overhang occlusion in wall coordinates.
+     float horizon=smoothstep(-.12,.12,pane.y+.09*(openings-.5));
+     float shadowEdge=smoothstep(.08,.21,pane.y)*windows;
+     float curtain=step(.67,openings)*(1.0-smoothstep(.01,.06,abs(pane.x-.13)));
+     facade+=windows*(1.0-windowFrame)*(.04+.12*sky)*mix(vec3(.32,.28,.21),vec3(.60,.78,.94),horizon);
+     facade=mix(facade,vec3(.61,.54,.44),curtain*windows*.29);
+     facade*=1.0-.33*shadowEdge-.17*band(panel.y+.275,.038,aa.y)*trim;
+     float cornice=max(0.0,v_floorRows*v_style.z-wall.y);
+     facade*=.78+.22*smoothstep(.0,.36,cornice);
+     facade=mix(farFinish,facade,detail);
     }
     vec2 paneNormal=vec2(cos(v_window.w),sin(v_window.w));
     if(v_window.z>0.0&&dot(n.xy,paneNormal)>.97&&abs(dot(v_surface.xy-v_window.xy,paneNormal))<.34){
@@ -1481,6 +1501,13 @@
    if($('scenario').value==='reference-cop30')url.searchParams.set('escenario','espe');
    else url.searchParams.delete('escenario');
    location.assign(url.href);
+  };
+  $('mudFinish').onchange=()=>draw();
+  $('streetView').onclick=()=>{
+   stop();
+   const [lon,lat]=campusCenter;
+   viewer.camera.flyToBoundingSphere(new C.BoundingSphere(C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat)+6),90),
+    {offset:new C.HeadingPitchRange(C.Math.toRadians(312),C.Math.toRadians(-23),460),duration:1.8});
   };
   $('home').onclick=()=>{stop();city();};
   $('espe').onclick=()=>{stop();espe();};
