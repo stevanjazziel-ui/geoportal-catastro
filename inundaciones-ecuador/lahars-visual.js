@@ -43,7 +43,12 @@ globalThis.LaharVisual=(()=>{
     image.data[target]=dark?28:244;
     image.data[target+1]=dark?35:232;
     image.data[target+2]=dark?36:204;
-    image.data[target+3]=Math.round(255*edge*Math.min(.27,Math.abs(sunlit)*.59));
+    // Concavity shade from the same DEM at a second spatial scale.
+    const d=2*stride;
+    const valley=row>=d&&row+d<meta.rows&&col>=d&&col+d<meta.cols ?
+     Math.max(0,(heights[source-d]+heights[source+d]+heights[source-d*meta.cols]+heights[source+d*meta.cols]-4*heights[source])*meta.scale/(2*d*(dx+dy))):0;
+    const shade=dark?Math.min(.105,valley*.47):0;
+    image.data[target+3]=Math.round(255*edge*Math.min(.34,Math.abs(sunlit)*.62+shade));
    }
   }
   context.putImageData(image,0,0);
@@ -468,7 +473,7 @@ globalThis.LaharVisual=(()=>{
       vec3 normalMud=normalize(vec3(-slope*1.8,1.));
       float gloss=pow(max(dot(normalMud,normalize(vec3(-.35,.23,1.))),0.),22.);
       float ripple=clamp(dot(normalMud,normalize(vec3(-.53,.41,.74))),0.,1.);
-      material=earth*(.81+.25*ripple+.32*variation+.34*streak+.38*churn+.14*fineSilt);
+      material=earth*(.81+.25*ripple+.32*variation+.34*streak+.31*churn+.09*fineSilt);
       material+=vec3(.18,.19,.19)*gloss*sharp*(.55+.45*wetGlint);
      }
      vec4 fade=mix(vec4(1.0),smoothstep(vec4(0.0),vec4(.09+min(.09,pixelWidth)),distanceToEdge),v_dryEdges);
@@ -477,6 +482,18 @@ globalThis.LaharVisual=(()=>{
      float bank=fade.x*fade.y*fade.z*fade.w;
      rounded=mix(vec4(1.0),rounded,v_cutCorners);
      bank*=rounded.x*rounded.y*rounded.z*rounded.w;
+     if(${natural?'true':'false'}){
+      // Fine mineral grain and a wet margin, confined to the existing physical mask.
+      float resolved=1.-smoothstep(.10,1.0,breadth);
+      float aggregate=soilNoise(v_mud.xy*2.8+variation)*resolved;
+      float mineral=smoothstep(.69,.9,aggregate);
+      material*=1.-.21*mineral+.08*(aggregate-.5*resolved);
+      vec4 side=mix(vec4(1.),distanceToEdge,v_dryEdges);
+      float margin=min(min(side.x,side.y),min(side.z,side.w));
+      float rim=1.-smoothstep(.01,.18+.11*variation+.08*grains,margin);
+      material=mix(material,material*vec3(.68,.65,.63),rim);
+      material+=vec3(.15,.14,.12)*rim*sharp*smoothstep(.15,.48,grains);
+     }
      out_FragColor=czm_gammaCorrect(vec4(material,v_color.a*bank));
     }`
   });

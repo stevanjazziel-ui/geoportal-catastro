@@ -8,6 +8,7 @@
  const focusPita=!joint&&!archive&&params.get('rio')==='pita';
  const campusCenter=[-78.445069,-.315230];
  let meta,viewer,corners,terrain,regional,current,data,maxima,verticalMaxima,secondary,combinedGrid,frame=0,timer,waterMesh,buildingMesh,hydrologyLoad;
+ let urbanFocus;
  let osmBuildings,supplementalBuildings,portraitBuilding,windowDetail;
  let exposure,population,graphicSettings, pickedFlowCell=-1, flowGauge, pickedFlowLocation;
  let coverageLayer, reliefLayer, shadowLayer, referenceLayer, visualGrid, lidarReferences;
@@ -57,6 +58,15 @@
   scene.postProcessStages.fxaa.enabled=chosen!=='low';
   scene.globe.maximumScreenSpaceError=graphicSettings.error;
   scene.globe.tileCacheSize=graphicSettings.cache;
+  // Limit the cost of contact shadows to the explicit Ultra setting.
+  const ao=scene.postProcessStages.ambientOcclusion;
+  if(ao && C.PostProcessStageLibrary.isAmbientOcclusionSupported?.(scene)){
+   ao.enabled=chosen==='ultra';
+   ao.uniforms.intensity=1.25;
+   ao.uniforms.bias=.16;
+   ao.uniforms.lengthCap=8;
+   ao.uniforms.stepSize=1.25;
+  }
   if(osmBuildings)osmBuildings.maximumScreenSpaceError=graphicSettings.buildings;
   if(data&&graphicSettings.scale>1)void loadMaterialDetail();
   try{localStorage.setItem('laharGrafica',select.value);}catch{}
@@ -64,9 +74,9 @@
  }
  function gradeImagery(layer){
   layer.saturation=.99;
-  layer.contrast=1.085;
+  layer.contrast=1.055;
   layer.brightness=1.025;
-  layer.gamma=1.04;
+  layer.gamma=1.015;
  }
  function addVisualSurface({canvas,bbox}){
   const provider=LaharVisual.canvasProvider(C,canvas,C.Rectangle.fromDegrees(...bbox));
@@ -518,6 +528,7 @@
   if(waterMesh){viewer.scene.primitives.remove(waterMesh);waterMesh=null;}
   const visible=Boolean(data)&&$('flow').checked&&(population?.showsSimulation()??true);
   const all=$('maximum').checked;
+  $('flowLens').disabled=!visible || all;
   const natural=!all && $('mudFinish').checked;
   const tones=natural?['#c5aa84','#927050','#594238']:['#ffd47b','#f2964c','#b9502e'];
   $('ordinaryLegend').querySelectorAll('i').forEach((el,i)=>el.style.background=tones[i]);
@@ -567,7 +578,8 @@
   }
   if(positions.length){
    const p=new Float64Array(positions);
-   const geometry=new C.Geometry({attributes:{
+   if(!indices.length){$('flowLens').disabled=true;viewer.scene.requestRender();return;}
+  const geometry=new C.Geometry({attributes:{
     position:new C.GeometryAttribute({componentDatatype:C.ComponentDatatype.DOUBLE,componentsPerAttribute:3,values:p}),
     color:new C.GeometryAttribute({componentDatatype:C.ComponentDatatype.UNSIGNED_BYTE,componentsPerAttribute:4,
      normalize:true,values:new Uint8Array(colors)}),
@@ -887,7 +899,13 @@
      facade+=windows*(1.0-windowFrame)*(.04+.12*sky)*mix(vec3(.32,.28,.21),vec3(.60,.78,.94),horizon);
      facade=mix(facade,vec3(.61,.54,.44),curtain*windows*.29);
      facade*=1.0-.33*shadowEdge-.17*band(panel.y+.275,.038,aa.y)*trim;
-     float cornice=max(0.0,v_floorRows*v_style.z-wall.y);
+     float cornice=abs(v_floorRows*v_style.z-wall.y);
+     // Indirect light varies smoothly from the terrain to the upper facade.
+     float openSky=smoothstep(0.,min(10.,max(2.,v_floorRows*v_style.z)),wall.y);
+     facade*=mix(vec3(.82,.79,.74),vec3(1.01,1.025,1.045),openSky);
+     float sillShade=band(panel.y+.27,.044,aa.y)*band(panel.x,width+.025,aa.x);
+     facade*=1.0-.21*sillShade*permitted;
+     facade+=vec3(.12,.13,.13)*windowFrame*solar;
      facade*=.78+.22*smoothstep(.0,.36,cornice);
      facade=mix(farFinish,facade,detail);
     }
@@ -911,7 +929,9 @@
       facade=mix(facade,behindGlass,portrait.alpha*panelInterior*.96);
      }
     }
-    out_FragColor=czm_gammaCorrect(vec4(mix(facade*light,thematic,theme.alpha),1.0));
+    float aerialDepth=smoothstep(350.,6400.,length(v_positionEC));
+    vec3 finish=mix(facade*light,vec3(.58,.65,.69),.16*aerialDepth);
+    out_FragColor=czm_gammaCorrect(vec4(mix(finish,thematic,theme.alpha),1.0));
    }
   `});
   appearance.material=new C.Material({translucent:false,fabric:{
@@ -1281,6 +1301,15 @@
     needsAnchor?elevation((west+east)/2,(south+north)/2):p.base_m;
    const base=Math.min(low-.20,anchor);
    const top=anchor+height;
+   if(height>=6 && height<=40 && (corrected || !external)){
+    const lon=(west+east)/2,lat=(south+north)/2;
+    const distance=Math.hypot(lon-campusCenter[0],lat-campusCenter[1])*111130;
+    const width=Math.max(east-west,north-south)*111130;
+    const rank=distance+(corrected?0:180)-height*2;
+    if(distance<620 && width>=14 && width<90 && (!urbanFocus || rank<urbanFocus.rank)){
+     urbanFocus={lon,lat,z:anchor+height*.5,range:Math.max(89,width*2.25,height*5),rank};
+    }
+   }
    const illustration=illustratedWindow(feature,local,axes,seed,anchor,floorHeight);
    if(illustration)windowDetail=illustration;
    const attributes={color,surfaceStyle:attr([anchor,style,seed,floorHeight]),floorRows:attr([floorRows]),roofRegion,roofBox:attr([0,0,1,1]),
@@ -1502,12 +1531,31 @@
    else url.searchParams.delete('escenario');
    location.assign(url.href);
   };
+  $('flowLens').onclick=()=>{
+   if(!data || $('maximum').checked)return;
+   stop();
+   // Select a real cell of this instant. Prefer substantial thickness near the campus.
+   const grid=combinedGrid?.cells||corners, cm=depths(false);
+   const [x,y]=campusCenter;
+   let best=Infinity,target=null;
+   for(let i=0;i<cm.length;i++){
+    if(!(cm[i]>=5))continue;
+    const p=i*12,lon=(grid[p]+grid[p+6])/2,lat=(grid[p+1]+grid[p+7])/2;
+    const score=((lon-x)**2+(lat-y)**2)*111130**2+(260/(1+cm[i]/60))**2;
+    if(score<best){best=score;target=[lon,lat,flowCellState(i,false).vertical];}
+   }
+   if(!target){$('flowLens').disabled=true;return;}
+   const [lon,lat,d]=target;
+   const center=C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat)+d*.01);
+   viewer.camera.flyToBoundingSphere(new C.BoundingSphere(center,50),
+    {offset:new C.HeadingPitchRange(C.Math.toRadians(22),C.Math.toRadians(-29),345),duration:1.65});
+  };
   $('mudFinish').onchange=()=>draw();
   $('streetView').onclick=()=>{
    stop();
-   const [lon,lat]=campusCenter;
-   viewer.camera.flyToBoundingSphere(new C.BoundingSphere(C.Cartesian3.fromDegrees(lon,lat,elevation(lon,lat)+6),90),
-    {offset:new C.HeadingPitchRange(C.Math.toRadians(312),C.Math.toRadians(-23),460),duration:1.8});
+   const {lon,lat,z,range}=urbanFocus||{lon:campusCenter[0],lat:campusCenter[1],range:370};
+   viewer.camera.flyToBoundingSphere(new C.BoundingSphere(C.Cartesian3.fromDegrees(lon,lat,z??elevation(lon,lat)+6),24),
+    {offset:new C.HeadingPitchRange(C.Math.toRadians(312),C.Math.toRadians(-21),range),duration:1.8});
   };
   $('home').onclick=()=>{stop();city();};
   $('espe').onclick=()=>{stop();espe();};
@@ -1576,6 +1624,11 @@
    }
   },C.ScreenSpaceEventType.LEFT_CLICK);
   await loadCase();
+  if(params.get('camara')==='cauce' && !params.has('edificio') && !params.has('analisis')){
+   const instant=meta.times_s.indexOf(7200);
+   if(instant>=0){frame=instant;$('maximum').checked=false;update();}
+   $('flowLens').click();
+  }
   showCampus().catch(()=>{$('espeStatus').textContent='Consulta el informe para ver el perímetro y el minuto de llegada.';});
   addRiverReferences().catch(()=>{
    $('pita').title='No respondió el trazado del Pita';
@@ -1585,7 +1638,10 @@
    $('retryBuildings').hidden=true;
    $('buildingStatus').textContent='Cargando edificaciones 3D…';
    $('buildingStatus').hidden=false;
-   try{await buildings();}
+   try{
+    await buildings();
+    if(params.get('camara')==='urbana' && !params.has('edificio') && !params.has('analisis') && !timer)$('streetView').click();
+   }
    catch(_){
     for(const layer of [buildingMesh,supplementalBuildings,portraitBuilding]){
      if(layer)viewer.scene.primitives.remove(layer);
